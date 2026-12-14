@@ -14,6 +14,50 @@ The only non-LLM path in this repository today is `k8s-investigate --offline`, w
 
 ---
 
+## Why We Use `kind` (Kubernetes in Docker)
+
+`kind` runs a real local Kubernetes cluster (control plane, kubelet, scheduler, CoreDNS, and container runtime) inside Docker containers on your machine. It is useful for developing and testing this agent because:
+
+- **Zero cloud cluster cost**: You get a full Kubernetes API server locally without provisioning GKE or EKS nodes.
+- **Safe failure reproduction**: You can intentionally deploy broken images, memory limits, or RBAC rules (`ImagePullBackOff`, `OOMKilled`, `CrashLoopBackOff`) and watch the agent diagnose real cluster events and rollout history.
+- **Fast reset**: Clusters spin up in under 30 seconds and tear down cleanly with a single delete command.
+
+## Prerequisites and Installation
+
+You need **Docker**, **`kind`**, and **`kubectl`** installed and running locally.
+
+### 1. Docker
+- **macOS / Windows**: Install and start [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+- **Linux**: Install and start Docker Engine (`sudo systemctl start docker`).
+
+### 2. Install `kind` and `kubectl`
+
+**macOS (Homebrew):**
+```bash
+brew install kind kubectl
+```
+
+**Linux (amd64):**
+```bash
+curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
+chmod +x ./kind
+sudo mv ./kind /usr/local/bin/kind
+
+curl -LO "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+chmod +x ./kubectl
+sudo mv ./kubectl /usr/local/bin/kubectl
+```
+
+### 3. Verify Installation
+
+```bash
+docker info --format '{{.ServerVersion}}'
+kind version
+kubectl version --client
+```
+
+---
+
 ## Step 1: Create the Cluster and Broken Deployment
 
 Create a local `kind` cluster named `demo-cluster` and deploy `nginx` with a nonexistent container image (`nginxabc:123`) so kubelet enters `ErrImagePull` and `ImagePullBackOff`:
