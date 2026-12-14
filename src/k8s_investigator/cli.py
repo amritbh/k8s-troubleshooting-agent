@@ -16,7 +16,7 @@ from k8s_investigator.agent import (
     MissingCredentialsError,
 )
 from k8s_investigator.log_tools import LogStore
-from k8s_investigator.models import InvestigationStep, render_markdown
+from k8s_investigator.models import InvestigationStep, render_box, render_markdown
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,9 +55,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-f",
         "--format",
-        choices=("markdown", "json"),
-        default="markdown",
-        help="Output format (default: markdown).",
+        choices=("box", "markdown", "json"),
+        default="box",
+        help="Output format (default: box).",
     )
     parser.add_argument(
         "-o",
@@ -127,11 +127,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 1
 
-    rendered = (
-        report.model_dump_json(indent=2)
-        if args.format == "json"
-        else render_markdown(report)
-    )
+    if args.format == "json":
+        rendered = report.model_dump_json(indent=2)
+    elif args.format == "markdown":
+        rendered = render_markdown(report)
+    else:
+        rendered = render_box(report)
 
     if args.output is not None:
         args.output.write_text(rendered + "\n", encoding="utf-8")
