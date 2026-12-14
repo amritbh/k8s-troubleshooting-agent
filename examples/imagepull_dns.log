@@ -1,0 +1,6 @@
+[kubelet/node-worker-01] 2026-12-13T11:10:04Z INFO Pulling image "registry.internal.local/payments/worker:2026.12.99"
+[kubelet/node-worker-01] 2026-12-13T11:10:06Z ERROR Failed to pull image "registry.internal.local/payments/worker:2026.12.99": rpc error: code = NotFound desc = failed to pull and unpack image: manifest unknown
+[kubelet/node-worker-01] 2026-12-13T11:10:06Z ERROR Error: ErrImagePull
+[kubelet/node-worker-01] 2026-12-13T11:10:21Z WARN Back-off pulling image "registry.internal.local/payments/worker:2026.12.99"
+[kubelet/node-worker-01] 2026-12-13T11:10:21Z ERROR Error: ImagePullBackOff
+[payments-gateway-6b4d9c-99z1a/gateway] 2026-12-13T11:11:02Z ERROR Failed calling worker service at payments-worker.payments.svc.cluster.local: dial tcp: lookup payments-worker.payments.svc.cluster.local on 10.96.0.10:53: no such host

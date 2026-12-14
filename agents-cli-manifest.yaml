@@ -1,0 +1,5 @@
+name: k8s-investigator
+agent_directory: app
+language: python
+base_template: adk_python
+framework: google-adk

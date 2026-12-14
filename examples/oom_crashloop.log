@@ -1,0 +1,9 @@
+[orders-api-7f9d8c4b5-xk2lm/orders-api] 2026-12-13T10:00:01Z INFO Starting orders-api v2.4.1 on port 8080
+[orders-api-7f9d8c4b5-xk2lm/orders-api] 2026-12-13T10:00:02Z INFO Connected to postgres-primary.db.svc.cluster.local:5432
+[orders-api-7f9d8c4b5-xk2lm/orders-api] 2026-12-13T10:01:15Z WARN Cache warm-up loading 450000 catalog items into memory
+[orders-api-7f9d8c4b5-xk2lm/orders-api] 2026-12-13T10:01:42Z WARN Heap usage reached 480Mi / 512Mi limit
+[kubelet/node-worker-03] 2026-12-13T10:01:49Z ERROR Memory cgroup out of memory: Killed process 18422 (orders-api) total-vm:912400kB, anon-rss:523800kB
+[kubelet/node-worker-03] 2026-12-13T10:01:50Z ERROR Container orders-api in pod default/orders-api-7f9d8c4b5-xk2lm terminated: OOMKilled (exit code 137)
+[kubelet/node-worker-03] 2026-12-13T10:01:54Z WARN Readiness probe failed: Get "http://10.244.3.18:8080/healthz": dial tcp 10.244.3.18:8080: connect: connection refused
+[kubelet/node-worker-03] 2026-12-13T10:02:10Z ERROR Back-off restarting failed container orders-api in pod orders-api-7f9d8c4b5-xk2lm_default
+[kubelet/node-worker-03] 2026-12-13T10:02:10Z ERROR Pod orders-api-7f9d8c4b5-xk2lm entered CrashLoopBackOff

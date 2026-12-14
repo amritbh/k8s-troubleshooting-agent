@@ -1,0 +1,79 @@
+"""Tests for the ADK root_agent and session-stateful tools used by agents-cli."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from app.agent import root_agent
+from k8s_investigator.adk_agent import (
+    detect_k8s_patterns,
+    extract_timeline,
+    get_log_window,
+    load_logs_from_path,
+    load_logs_from_text,
+    search_logs,
+    summarize_logs,
+)
+
+EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
+
+
+def _make_tool_context() -> Any:
+    return SimpleNamespace(state={})
+
+
+def test_adk_root_agent_has_expected_tools() -> None:
+    tool_names = {getattr(t, "__name__", getattr(t, "name", "")) for t in root_agent.tools}
+    assert root_agent.name == "k8s_investigation_agent"
+    assert tool_names == {
+        "load_logs_from_path",
+        "load_logs_from_text",
+        "summarize_logs",
+        "detect_k8s_patterns",
+        "search_logs",
+        "get_log_window",
+        "extract_timeline",
+    }
+
+
+def test_adk_tools_load_from_path_and_investigate() -> None:
+    ctx = _make_tool_context()
+
+    # Before loading logs, tools report a helpful message
+    assert "error" in summarize_logs(ctx)
+
+    loaded = load_logs_from_path(str(EXAMPLES_DIR / "oom_crashloop.log"), ctx)
+    assert loaded["total_lines"] == 9
+
+    patterns = detect_k8s_patterns(ctx)
+    detected = {f["pattern"] for f in patterns["findings"]}
+    assert "oom_killed" in detected
+    assert "crash_loop_backoff" in detected
+
+    matches = search_logs("OOMKilled", ctx)
+    assert matches["total_matches"] == 1
+    assert matches["matches"][0]["line_number"] == 6
+
+    window = get_log_window(5, 7, ctx)
+    assert [line["line_number"] for line in window["lines"]] == [5, 6, 7]
+
+    timeline = extract_timeline(ctx)
+    assert timeline["event_count"] == 7
+
+
+def test_adk_tools_load_from_text_and_missing_path() -> None:
+    ctx = _make_tool_context()
+
+    err = load_logs_from_path("/nonexistent/k8s.log", ctx)
+    assert "error" in err
+
+    summary = load_logs_from_text(
+        "2026-12-13T12:00:00Z ERROR Error: ImagePullBackOff\n",
+        ctx,
+        source_name="pasted.log",
+    )
+    assert summary["total_lines"] == 1
+    assert summary["sources"] == ["pasted.log"]
+    assert detect_k8s_patterns(ctx)["findings"][0]["pattern"] == "image_pull_failure"

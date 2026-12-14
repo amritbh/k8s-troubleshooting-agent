@@ -1,0 +1,152 @@
+"""ADK LlmAgent integration for running with `agents-cli` and `adk`."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from google.adk.agents import LlmAgent
+from google.adk.tools import ToolContext
+
+from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
+from k8s_investigator.log_tools import LogStore
+
+_STATE_KEY = "k8s_log_records"
+
+ADK_INSTRUCTION = (
+    SYSTEM_PROMPT
+    + """
+
+Session log loading:
+- If the user provides a file or directory path, call `load_logs_from_path` first.
+- If the user pastes raw log lines in their message, call `load_logs_from_text` first.
+- Once loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
+- Present your final answer in Markdown with:
+  1. Executive Summary
+  2. Primary Root Cause
+  3. Detailed Findings & Supporting Evidence (citing `source:line_number`, timestamp, and verbatim log excerpts)
+  4. Incident Timeline
+  5. Recommended Next Steps
+"""
+)
+
+
+def _get_store(tool_context: ToolContext) -> LogStore | None:
+    records = tool_context.state.get(_STATE_KEY)
+    if not records:
+        return None
+    return LogStore.from_records(records)
+
+
+def _no_logs_error() -> dict[str, Any]:
+    return {
+        "error": "No logs are loaded in this session yet. Call `load_logs_from_path` or `load_logs_from_text` first."
+    }
+
+
+def load_logs_from_path(path: str, tool_context: ToolContext) -> dict[str, Any]:
+    """Load Kubernetes logs from a file or directory path into the current session and return a summary."""
+    try:
+        store = LogStore.from_files([path])
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        return {"error": str(exc)}
+    tool_context.state[_STATE_KEY] = store.to_records()
+    return store.summarize()
+
+
+def load_logs_from_text(
+    log_text: str,
+    tool_context: ToolContext,
+    source_name: str = "pasted-logs",
+) -> dict[str, Any]:
+    """Load raw Kubernetes log text into the current session and return a summary."""
+    store = LogStore.from_text(log_text, source=source_name)
+    tool_context.state[_STATE_KEY] = store.to_records()
+    return store.summarize()
+
+
+def summarize_logs(tool_context: ToolContext) -> dict[str, Any]:
+    """Return an overview of the currently loaded logs: line count, sources, time span, log levels, pods, and containers."""
+    store = _get_store(tool_context)
+    return store.summarize() if store is not None else _no_logs_error()
+
+
+def detect_k8s_patterns(
+    tool_context: ToolContext,
+    max_matches_per_pattern: int = 10,
+) -> dict[str, Any]:
+    """Scan loaded logs for Kubernetes failure signatures (OOMKilled, CrashLoopBackOff, ImagePullBackOff, probe failures, DNS/network errors, RBAC, etc.)."""
+    store = _get_store(tool_context)
+    return (
+        store.detect_patterns(max_matches_per_pattern=max_matches_per_pattern)
+        if store is not None
+        else _no_logs_error()
+    )
+
+
+def search_logs(
+    query: str,
+    tool_context: ToolContext,
+    use_regex: bool = False,
+    case_sensitive: bool = False,
+    context_lines: int = 1,
+    max_results: int = 25,
+) -> dict[str, Any]:
+    """Search loaded logs by keyword or regular expression and return matching line numbers and context."""
+    store = _get_store(tool_context)
+    if store is None:
+        return _no_logs_error()
+    return store.search(
+        query=query,
+        use_regex=use_regex,
+        case_sensitive=case_sensitive,
+        context_lines=context_lines,
+        max_results=max_results,
+    )
+
+
+def get_log_window(
+    start_line: int,
+    end_line: int,
+    tool_context: ToolContext,
+) -> dict[str, Any]:
+    """Read verbatim log lines between 1-based start_line and end_line (up to 120 lines per call)."""
+    store = _get_store(tool_context)
+    return (
+        store.get_window(start_line=start_line, end_line=end_line)
+        if store is not None
+        else _no_logs_error()
+    )
+
+
+def extract_timeline(
+    tool_context: ToolContext,
+    include_warnings: bool = True,
+    max_events: int = 40,
+) -> dict[str, Any]:
+    """Extract chronological errors, warnings, and Kubernetes state transitions with exact line numbers."""
+    store = _get_store(tool_context)
+    return (
+        store.extract_timeline(include_warnings=include_warnings, max_events=max_events)
+        if store is not None
+        else _no_logs_error()
+    )
+
+
+def create_adk_agent(model: str | None = None) -> LlmAgent:
+    """Create the ADK LlmAgent instance used by `agents-cli` and `adk`."""
+    return LlmAgent(
+        name="k8s_investigation_agent",
+        model=model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL,
+        description="Investigates Kubernetes logs and produces root-cause analysis backed by verbatim log evidence.",
+        instruction=ADK_INSTRUCTION,
+        tools=[
+            load_logs_from_path,
+            load_logs_from_text,
+            summarize_logs,
+            detect_k8s_patterns,
+            search_logs,
+            get_log_window,
+            extract_timeline,
+        ],
+    )
