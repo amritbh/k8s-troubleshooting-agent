@@ -1,0 +1,123 @@
+# Deploying `k8s-investigator` to GCP Agent Runtime
+
+This guide covers configuring `agent_runtime` as the production deployment target with `agents-cli`, running the required pre-deploy verification checks, deploying to Vertex AI Agent Runtime, and embedding the captured outputs.
+
+## 1. The 3 Deployment Targets in `agents-cli`
+
+`agents-cli` supports three production deployment targets configured via `agents-cli-manifest.yaml` (or `--deployment-target`):
+
+1. **`agent_runtime`**: Managed serverless Agent Runtime on Vertex AI / Gemini Platform (with built-in ADK SSE, `/a2a`, Reasoning Engine adapter routes, telemetry, and scaling).
+2. **`cloud_run`**: Containerized serverless HTTP deployment via `gcloud run deploy`.
+3. **`gke`**: Kubernetes deployment via Terraform + Docker build + `kubectl apply`.
+
+---
+
+## 2. Scaffolding `agent_runtime`
+
+Run `agents-cli scaffold enhance` to configure `agent_runtime` and add the serving wrapper, Dockerfile, and Terraform templates:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli scaffold enhance --deployment-target agent_runtime --cicd-runner skip -y
+uv sync --dev --extra eval
+```
+
+Key files added or updated:
+
+- `agents-cli-manifest.yaml`: Sets `create_params.deployment_target: agent_runtime`.
+- `app/fast_api_app.py` and `app/app_utils/` (`services.py`, `a2a.py`, `reasoning_engine_adapter.py`): Exposes ADK SSE, A2A, and Vertex AI Reasoning Engine routes sharing one session/artifact registry.
+- `Dockerfile` and `.gcloudignore`: Container build definition for Agent Runtime.
+- `deployment/terraform/`: Single-project Terraform configuration targeting `k8s-investigation-agent-517622` in `us-east1`.
+- `deployment_metadata.json`: Tracks the deployed Agent Runtime resource ID and timestamp.
+
+### Repository Compatibility Adjustments
+
+Because our Python package lives under `src/k8s_investigator` (`pyproject.toml` uses `hatchling` with `packages = ["src/k8s_investigator"]`), three small fixes were needed after scaffolding:
+
+1. **`app/agent.py`**: Export `app = App(root_agent=root_agent, name="app")` alongside `root_agent` because `app/fast_api_app.py` imports both.
+2. **`Dockerfile`**: Add `COPY ./src ./src` next to `COPY ./app ./app` so `uv sync --frozen` inside the container finds and builds `k8s-investigator`.
+3. **`pyproject.toml` and `tests/integration/test_agent.py`**: Set `addopts = "--import-mode=importlib"` (avoiding module-name collision between `tests/test_agent.py` and `tests/integration/test_agent.py`) and load `app/.env` in `tests/integration/test_agent.py` so Vertex AI ADC is active when running integration tests directly.
+
+Verify configuration with:
+
+```bash
+agents-cli info
+```
+
+---
+
+## 3. Pre-Deploy Checks and Validation
+
+Before deploying to GCP Agent Runtime (as required by [GEMINI.md](../GEMINI.md)):
+
+```bash
+# 1. Run unit tests (29 passed)
+uv run pytest tests/unit tests/test_*.py -v
+
+# 2. Run integration tests against the FastAPI + A2A + Reasoning Engine server (7 passed)
+unset GEMINI_API_KEY GOOGLE_API_KEY
+uv run pytest tests/unit tests/integration -v
+
+# 3. Rerun eval suite against the updated serving setup (3/3 cases scored 5.0/5)
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2
+
+# 4. Validate APIs, IAM permissions, and engine settings without creating resources
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli deploy --deployment-target agent_runtime --project k8s-investigation-agent-517622 --dry-run
+```
+
+Observed `--dry-run` validation output:
+
+- `APIs enabled: aiplatform.googleapis.com`
+- `Target engine: creates a new engine named 'k8s-investigator'`
+- `IAM permissions: aiplatform.reasoningEngines.create granted`
+- `project=k8s-investigation-agent-517622, region=us-east1` (`cpu: 1`, `memory: 4Gi`, `min_instances: 0`, `max_instances: 10`, `container_concurrency: 8`)
+
+![Pre-deploy eval scorecard and dry-run validation](images/05-agent-runtime-predeploy-eval-and-dryrun.jpg)
+
+---
+
+## 4. Deploying to GCP Agent Runtime
+
+Deploy the agent:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli deploy --deployment-target agent_runtime --project k8s-investigation-agent-517622
+```
+
+![Agent Runtime deployment running in Vertex AI](images/06-agent-runtime-deploy-running.jpg)
+
+Deployment result (`4m17s`, `exit code 0`):
+
+- **Agent Runtime ID**: `projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880`
+- **Service Account**: `service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com`
+- **Metadata**: Recorded automatically in [deployment_metadata.json](../deployment_metadata.json)
+
+### Verifying and Querying the Deployed Agent
+
+List active deployments in `us-east1`:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli deploy --list --project k8s-investigation-agent-517622
+```
+
+Query the remote Agent Runtime engine directly via ADK SSE (`:streamQuery`):
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli run "Investigate these pasted logs:
+2026-12-13T10:01:49Z INFO pod/billing-api Memory limit 256Mi, current RSS 255Mi
+2026-12-13T10:01:50Z ERROR kernel Out of memory: Killed process 88 (java)
+2026-12-13T10:01:51Z WARN kubelet Pod billing-api State: Terminated Reason: OOMKilled ExitCode: 137" \
+  --mode adk \
+  --url https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880
+```
+
+Verified remote output (`43s`, `exit code 0`, `Session: 7335795895230791680`):
+
+- Identified `Pod billing-api Terminated by OOMKilled (ExitCode 137)` (`STATUS: OOM_KILLED`, `SEVERITY: CRITICAL`, `CONFIDENCE: 93%`) with verbatim `pasted-logs:1..3` evidence and JVM `-XX:MaxRAMPercentage` remediation steps.
+
+> **Note on live cluster tools from Agent Runtime:** Pasted-log analysis works immediately on Agent Runtime (`GOOGLE_CLOUD_LOCATION=global`), whereas live `kubectl` inspection tools inside the hosted container can only reach Kubernetes clusters accessible over GCP networking/VPC (not a local Docker `kind` cluster). In Pillar 2, MCP integration bridges remote cluster access securely.
