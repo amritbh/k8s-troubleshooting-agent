@@ -1,0 +1,67 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "oom_crashloop_file",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate examples/oom_crashloop.log and explain the root cause with supporting line-numbered evidence and remediation steps."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "The orders-api container hit OOMKilled (exit code 137) at lines 5-6 after loading 450,000 catalog items into memory during cache warm-up (lines 3-4, heap 480Mi/512Mi), causing readiness probe failures (line 7) and CrashLoopBackOff (lines 8-9). Remediation includes raising memory limits and optimizing or offloading cache loading."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "imagepull_dns_file",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate examples/imagepull_dns.log. What is the primary failure and how does it relate to the DNS error?"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "kubelet failed to pull image registry.internal.local/payments/worker:2026.12.99 due to manifest unknown (line 2), leading to ErrImagePull (line 3) and ImagePullBackOff (lines 4-5). Because the payments-worker pod never started, payments-gateway failed DNS lookup (no such host) for payments-worker.payments.svc.cluster.local (line 6)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "pasted_rbac_and_mount",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes logs:\n2026-12-13T14:00:01Z INFO Starting controller\n2026-12-13T14:00:03Z ERROR pods is forbidden: User \"system:serviceaccount:prod:audit-bot\" cannot list resource \"pods\" in API group \"\" at the cluster scope\n2026-12-13T14:00:05Z ERROR FailedMount: Unable to attach or mount volumes for pod audit-bot-0: volume data-vol is already exclusively attached to node-2"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Two issues are present: (1) RBAC authorization failure at line 2 where serviceaccount prod:audit-bot lacks permission to list pods at cluster scope, and (2) PersistentVolume Multi-Attach / FailedMount error at line 3 because volume data-vol is exclusively attached to node-2."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
