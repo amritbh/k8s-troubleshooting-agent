@@ -95,6 +95,8 @@ Deployment result (`4m17s`, `exit code 0`):
 - **Service Account**: `service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com`
 - **Metadata**: Recorded automatically in [deployment_metadata.json](../deployment_metadata.json)
 
+![Agent Runtime deployment succeeded output](images/08-agent-runtime-deploy-success.jpg)
+
 ### Verifying and Querying the Deployed Agent
 
 List active deployments in `us-east1`:
