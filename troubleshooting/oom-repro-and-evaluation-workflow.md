@@ -14,7 +14,7 @@ An agent restricted to only logs, events, and deployment history sees no OOM sig
 
 ### How Our Agent Solves It
 
-Our agent includes `get_pod_details` and `get_nodes_info` (replacing the earlier `get_node_conditions` helper) in `src/k8s_investigator/k8s_tools.py` (plus `get_service_endpoints` for Service and Endpoint checks). Calling `get_pod_details` returns:
+Our agent includes `get_pod_details` and `get_nodes_info` in `src/k8s_investigator/k8s_tools.py` (plus `get_service_endpoints` for Service and Endpoint checks). Calling `get_pod_details` returns:
 
 - `last_state.terminated.reason`: `"OOMKilled"` (`exitCode: 137`)
 - `resources.limits.memory`: `"128Mi"`
