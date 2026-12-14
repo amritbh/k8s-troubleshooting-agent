@@ -35,6 +35,7 @@ def test_adk_root_agent_has_expected_tools() -> None:
         "list_k8s_contexts",
         "get_cluster_pods",
         "get_pod_details",
+        "get_deployment_history",
         "get_k8s_events",
         "get_node_conditions",
         "summarize_logs",

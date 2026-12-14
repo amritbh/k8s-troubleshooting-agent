@@ -12,6 +12,7 @@ from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
 from k8s_investigator.k8s_tools import (
     fetch_raw_pod_logs,
     get_cluster_pods,
+    get_deployment_history,
     get_k8s_events,
     get_node_conditions,
     get_pod_details,
@@ -29,7 +30,7 @@ Log & live Kubernetes cluster workflow:
 - If the user provides a log file or directory path, call `load_logs_from_path` first.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
-  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, and `get_node_conditions`.
+  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
   - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
 - Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
 - Present your final answer in Markdown with:
@@ -190,6 +191,7 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
             list_k8s_contexts,
             get_cluster_pods,
             get_pod_details,
+            get_deployment_history,
             get_k8s_events,
             get_node_conditions,
             summarize_logs,
