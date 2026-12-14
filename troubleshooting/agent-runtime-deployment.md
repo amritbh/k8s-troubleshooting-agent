@@ -199,7 +199,48 @@ for line in resp.iter_lines(decode_unicode=True):
 
 ---
 
-## 6. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
+## 6. Access Control & Identity Management
+
+The deployed Agent Runtime endpoint is private by default. There is no public endpoint (`allUsers` or `allAuthenticatedUsers` are not bound), and every call through Cloud Console Playground, `agents-cli run`, REST `:streamQuery`, or Python requires a Google Cloud IAM OAuth 2.0 bearer token.
+
+### Who Can Access the Agent Right Now
+
+- **Engine-level IAM policy (`reasoningEngines/8474216490734714880:getIamPolicy`)**: Currently empty (`{"etag": "ACAB"}`), so access falls back to project-level IAM on `k8s-investigation-agent-517622`.
+- **Human principals**: Only `user:iamamrit990@gmail.com` (`roles/owner`) currently has permission to invoke or manage the agent.
+- **Service principals**: Only Google-managed service agents (such as `service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com` and `service-791057061769@gcp-sa-aiplatform.iam.gserviceaccount.com`) hold project bindings. No external users or custom client service accounts have access yet.
+
+Inspect the live policies anytime:
+
+```bash
+# Project-level IAM bindings
+gcloud projects get-iam-policy k8s-investigation-agent-517622 \
+  --format='table(bindings.role,bindings.members)'
+
+# Engine-level IAM bindings
+curl -sS -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  "https://us-east1-aiplatform.googleapis.com/v1beta1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880:getIamPolicy" \
+  -d '{}'
+```
+
+### How Access Is Managed Right Now
+
+1. **Inbound caller authentication & authorization (IAM)**:
+   - Callers authenticate via Google Account login (Cloud Console Playground) or Application Default Credentials / `gcloud auth print-access-token` (`agents-cli`, `curl`, Python).
+   - To grant a teammate or automation service account least-privilege query access (without `roles/owner`), assign `roles/aiplatform.user` (which includes `aiplatform.reasoningEngines.query`):
+     ```bash
+     gcloud projects add-iam-policy-binding k8s-investigation-agent-517622 \
+       --member="user:teammate@example.com" \
+       --role="roles/aiplatform.user"
+     ```
+2. **Outbound runtime identity (what the agent runs as)**:
+   - Currently deployed with `Agent Identity: Disabled`, so the hosted runtime runs as the Google-managed Reasoning Engine service agent (`service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com`, `roles/aiplatform.reasoningEngineServiceAgent`).
+   - In **Pillar 3 (GOVERN)**, this transitions to **SPIFFE Agent Identity** (`--agent-identity`) and **Agent Gateway** (`--agent-gateway-egress`) for per-workload zero-trust identity and explicit tool allow/deny governance.
+
+---
+
+## 7. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
 
 When deploying directly with `agents-cli deploy` (before running `deployment/terraform/single-project/apis.tf`), container startup sets `GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY=true`. ADK's GCP resource detector (`google/adk/telemetry/_gcp_resource.py`, `_fetch_project`) then calls `cloudresourcemanager.googleapis.com` to read project metadata and logs a `403 PermissionDenied (SERVICE_DISABLED)` traceback in Cloud Logging if that API is not enabled yet.
 
