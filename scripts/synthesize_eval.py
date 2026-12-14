@@ -216,8 +216,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-turns", type=int, default=3, help="Max conversation turns (default: 3).")
     parser.add_argument(
         "--model",
-        default="gemini-3.5-flash",
-        help="Model for both scenario generation and ADK user simulator (default: gemini-3.5-flash).",
+        default="gemini-3.8-flash",
+        help="Model for both scenario generation and ADK user simulator (default: gemini-3.8-flash).",
     )
     parser.add_argument(
         "--instruction",

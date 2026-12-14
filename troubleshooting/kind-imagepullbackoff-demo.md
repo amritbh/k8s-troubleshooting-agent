@@ -8,7 +8,7 @@ This runbook walks through a live cluster troubleshooting test using a local `ki
 No. The agent already includes read-only Kubernetes tools in `src/k8s_investigator/k8s_tools.py` and `src/k8s_investigator/adk_agent.py` (`list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, and `fetch_pod_logs`). You can point it at any reachable `kubectl` context without changing Python code.
 
 ### Is an LLM call required?
-Yes. When running live cluster investigations through `agents-cli` (`app/agent.py`), Gemini (`gemini-3.5-flash` via Vertex AI or AI Studio) decides which read-only `kubectl` tools to call and synthesizes the collected evidence into a root-cause report.
+Yes. When running live cluster investigations through `agents-cli` (`app/agent.py`), Gemini (`gemini-3.8-flash` via Vertex AI or AI Studio) decides which read-only `kubectl` tools to call and synthesizes the collected evidence into a root-cause report.
 
 The only non-LLM path in this repository today is `k8s-investigate --offline`, which runs deterministic pattern matching on static log files or piped `stdin` rather than querying live Kubernetes cluster APIs directly.
 

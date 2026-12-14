@@ -25,7 +25,7 @@ from k8s_investigator.models import (
     TimelineEvent,
 )
 
-DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 
 SYSTEM_PROMPT = """You are a senior Kubernetes SRE investigating an incident solely from supplied logs.
 

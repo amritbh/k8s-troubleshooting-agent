@@ -33,7 +33,7 @@ flowchart TD
     end
 
     subgraph External["External Dependencies"]
-        VertexAI["Vertex AI / AI Studio (gemini-3.5-flash via ADC or API key)"]
+        VertexAI["Vertex AI / AI Studio (gemini-3.8-flash via ADC or API key)"]
         K8sCluster["Kubernetes Cluster (kubectl get / logs / events)"]
     end
 
@@ -79,7 +79,7 @@ sequenceDiagram
     participant A as k8s_investigation_agent
     participant K as k8s_tools (kubectl)
     participant L as LogStore & ToolContext.state
-    participant M as Gemini (gemini-3.5-flash)
+    participant M as Gemini (gemini-3.8-flash)
 
     U->>CLI: Prompt (log path, pasted logs, or pod/cluster request)
     CLI->>A: Forward user message
@@ -154,7 +154,7 @@ flowchart LR
     Gen --> Server["Local ADK Server (app/agent.py)"]
     Server --> Traces["artifacts/traces/traces_*.json"]
     Traces --> Grade["agents-cli eval grade"]
-    Config["tests/eval/eval_config.yaml (k8s_root_cause_and_evidence, judge: gemini-3.5-flash)"] --> Grade
+    Config["tests/eval/eval_config.yaml (k8s_root_cause_and_evidence, judge: gemini-3.8-flash)"] --> Grade
     Grade --> Results["artifacts/grade_results/results_*.json & .html (threshold >= 3.5/5)"]
 ```
 

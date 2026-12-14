@@ -55,7 +55,7 @@ If you are starting from scratch and want to run the agent on Vertex AI using Go
 3. **Create a GCP Project & Link Billing**:
    - In the [Google Cloud Console](https://console.cloud.google.com/), create a new project (for example, `k8s-investigation-agent`).
    - Confirm your billing account is linked to that project (**Billing -> Account Management**).
-   - **Important for Vertex AI Gemini models**: Newer Gemini models on Vertex AI (such as `gemini-3.5-flash`) require upgrading your billing account from *Free Trial* to a **paid billing account** (otherwise Vertex AI returns `403 PERMISSION_DENIED`). Upgrading does **not** discard your $300 credits; remaining credits are still consumed before your card is billed. *(Tip: set a budget alert in **Billing -> Budgets & alerts** so you're notified before credits run out.)*
+   - **Important for Vertex AI Gemini models**: Newer Gemini models on Vertex AI (such as `gemini-3.8-flash`) require upgrading your billing account from *Free Trial* to a **paid billing account** (otherwise Vertex AI returns `403 PERMISSION_DENIED`). Upgrading does **not** discard your $300 credits; remaining credits are still consumed before your card is billed. *(Tip: set a budget alert in **Billing -> Budgets & alerts** so you're notified before credits run out.)*
 4. **Authenticate Locally & Enable the Vertex AI API**:
    - Install the [Google Cloud CLI (`gcloud`)](https://cloud.google.com/sdk/docs/install), then run:
      ```bash

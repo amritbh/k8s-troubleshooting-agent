@@ -10,7 +10,7 @@ thresholds:
 
 custom_metrics:
   - name: k8s_root_cause_and_evidence
-    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.8-flash
     prompt_template: |
       You are an expert Kubernetes SRE evaluating an investigation agent's response.
 
@@ -33,7 +33,7 @@ custom_metrics:
       - "explanation": concise justification
 
   - name: k8s_format_and_no_hallucination
-    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.8-flash
     prompt_template: |
       You are an expert Kubernetes SRE grading formatting compliance and grounding.
 
@@ -52,7 +52,7 @@ custom_metrics:
       - "explanation": concise justification
 
   - name: k8s_tool_trajectory_and_grounding
-    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.8-flash
     prompt_template: |
       You are an expert Kubernetes SRE auditing the agent's tool calls and evidence usage.
 
