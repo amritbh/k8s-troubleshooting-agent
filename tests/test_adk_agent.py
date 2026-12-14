@@ -11,6 +11,7 @@ from k8s_investigator.adk_agent import (
     detect_k8s_patterns,
     extract_timeline,
     fetch_pod_logs,
+    format_incident_report,
     get_log_window,
     load_logs_from_path,
     load_logs_from_text,
@@ -43,6 +44,7 @@ def test_adk_root_agent_has_expected_tools() -> None:
         "search_logs",
         "get_log_window",
         "extract_timeline",
+        "format_incident_report",
     }
 
 
@@ -101,3 +103,32 @@ def test_adk_fetch_pod_logs_indexes_into_session(monkeypatch: Any) -> None:
     assert summary["total_lines"] == 1
     assert summary["sources"] == ["k8s://prod/orders-api-0/previous"]
     assert detect_k8s_patterns(ctx)["findings"][0]["pattern"] == "oom_killed"
+
+
+def test_adk_format_incident_report() -> None:
+    res = format_incident_report(
+        incident_title="Container Image Pull Failure With A Very Long Incident Title That Must Wrap Cleanly",
+        status_code="INCIDENT_IMAGE_PULL",
+        severity="high",
+        confidence_percent=98,
+        summary="Pod nginx failed to start because kubelet cannot pull nginxabc:123.",
+        detected_condition="ImagePullBackOff / ErrImagePull",
+        root_cause_headline="Non-Existent Repository or Missing Registry Credentials",
+        root_cause_body="Kubelet failed to resolve docker.io/library/nginxabc:123.",
+        possible_causes=["Typo in image name or tag", "Missing imagePullSecrets"],
+        diagnostic_signature="K8S_IMAGE_PULL_VERY_LONG_DIAGNOSTIC_SIGNATURE_STRING_FOR_WRAP_VERIFICATION_CHECK",
+        evidence=["Pod/nginx-abc: ErrImagePull (pull access denied)"],
+        timeline=["04:08:37Z ErrImagePull", "04:09:29Z ImagePullBackOff"],
+        next_steps=["kubectl set image deployment/nginx nginxabc=nginx:alpine"],
+    )
+    box = res["formatted_report"]
+    assert "🔍 KUBERNETES INCIDENT INVESTIGATION" in box
+    assert "STATUS      🔴 INCIDENT_IMAGE_PULL" in box
+    assert "CONFIDENCE  🟢 98%" in box
+    assert "Diagnostic signature: K8S_IMAGE_PULL" in box
+    assert box.startswith("┌")
+    assert box.endswith("┘")
+    from k8s_investigator.models import _display_width
+
+    widths = {_display_width(line) for line in box.splitlines()}
+    assert widths == {82}

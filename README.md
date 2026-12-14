@@ -4,19 +4,20 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 
 ## 4-Pillar Production Roadmap
 
-- **Pillar 1 — BUILD (In Progress / Foundation Complete)**:
+- **Pillar 1: BUILD (In Progress / Foundation Complete)**:
   - [x] `agents-cli` + ADK setup (`app/agent.py`, `agents-cli-manifest.yaml`) alongside standalone `k8s-investigate` CLI & `--offline` deterministic analyzer.
   - [x] Log ingestion & tool-guided evidence extraction (`summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, `get_log_window`).
-  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, `fetch_pod_logs`).
+  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, `fetch_pod_logs`).
+  - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
   - [x] Evaluation dataset (`tests/eval/datasets/basic-dataset.json`) for LLM-as-judge grading via `agents-cli eval`.
-- **Pillar 2 — DEPLOY & SCALE (Planned)**:
+- **Pillar 2: DEPLOY & SCALE (Planned)**:
   - [ ] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE** (`agents-cli scaffold enhance` + `agents-cli deploy`).
   - [ ] **MCP** integration (`McpToolset`) for secure, standardized Kubernetes cluster access.
   - [ ] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory.
-- **Pillar 3 — GOVERN (Planned)**:
-  - [ ] **SPIFFE Agent Identity** (`--agent-identity` — zero-trust workload identity without static keys).
+- **Pillar 3: GOVERN (Planned)**:
+  - [ ] **SPIFFE Agent Identity** (`--agent-identity` for zero-trust workload identity without static keys).
   - [ ] **Agent Gateway** (`--agent-gateway-egress` / `--agent-gateway-ingress`) with explicit approved/denied tool policies.
-- **Pillar 4 — OPTIMIZE (Planned)**:
+- **Pillar 4: OPTIMIZE (Planned)**:
   - [ ] Observability with **Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring** (`--otel-to-cloud`) plus BigQuery Agent Analytics (`--bq-analytics`).
   - [ ] Governance documentation and cost optimization using token & duration budgets.
 
@@ -26,13 +27,13 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - Parses plain-text, `[pod/container]`-prefixed, `klog`, and JSON-structured logs from files, directories, or `stdin`.
   - Indexes every line with 1-based line numbers, source file paths, timestamps, log levels, pods, and containers.
 - **Read-Only Live Kubernetes Tools (`src/k8s_investigator/k8s_tools.py`)**:
-  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
+  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
 - **Evidence-Grounded Reports (`src/k8s_investigator/models.py`)**:
-  - Outputs structured Pydantic reports (`InvestigationReport`) rendered as **Markdown** or **JSON**, citing verbatim `source:line_number` evidence, timelines, and remediation steps.
+  - Outputs structured Pydantic reports (`InvestigationReport`) rendered as a **boxed terminal card** (`box`), **Markdown**, or **JSON**, citing verbatim `source:line_number` evidence, timelines, and remediation steps.
 - **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
   - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
 
-See [docs/architecture.md](docs/architecture.md) for detailed system architecture and application flow diagrams.
+See [docs/architecture.md](docs/architecture.md) for system architecture and flow diagrams, and [troubleshooting/](troubleshooting/) for hands-on test runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md) and [boxed incident output guide](troubleshooting/boxed-incident-report-output.md)).
 
 ## Setup
 
@@ -54,7 +55,7 @@ If you are starting from scratch and want to run the agent on Vertex AI using Go
 3. **Create a GCP Project & Link Billing**:
    - In the [Google Cloud Console](https://console.cloud.google.com/), create a new project (for example, `k8s-investigation-agent`).
    - Confirm your billing account is linked to that project (**Billing -> Account Management**).
-   - **Important for Vertex AI Gemini models**: Newer Gemini models on Vertex AI (such as `gemini-3.5-flash`) require upgrading your billing account from *Free Trial* to a **paid billing account** (otherwise Vertex AI returns `403 PERMISSION_DENIED`). Upgrading does **not** discard your $300 credits—remaining credits are still consumed before your card is billed. *(Tip: set a budget alert in **Billing -> Budgets & alerts** so you're notified before credits run out.)*
+   - **Important for Vertex AI Gemini models**: Newer Gemini models on Vertex AI (such as `gemini-3.5-flash`) require upgrading your billing account from *Free Trial* to a **paid billing account** (otherwise Vertex AI returns `403 PERMISSION_DENIED`). Upgrading does **not** discard your $300 credits; remaining credits are still consumed before your card is billed. *(Tip: set a budget alert in **Billing -> Budgets & alerts** so you're notified before credits run out.)*
 4. **Authenticate Locally & Enable the Vertex AI API**:
    - Install the [Google Cloud CLI (`gcloud`)](https://cloud.google.com/sdk/docs/install), then run:
      ```bash
@@ -72,7 +73,7 @@ If you are starting from scratch and want to run the agent on Vertex AI using Go
 
 Configure authentication using either **Vertex AI (Google Cloud ADC)** or an **AI Studio API key**:
 
-- **Option A — Vertex AI via `agents-cli login` / ADC**:
+- **Option A: Vertex AI via `agents-cli login` / ADC**:
   Copy `app/.env.example` to `app/.env` and set your GCP project ID:
   ```bash
   cp app/.env.example app/.env
@@ -84,7 +85,7 @@ Configure authentication using either **Vertex AI (Google Cloud ADC)** or an **A
   ```
   *(Ensure no stale `GEMINI_API_KEY` is exported in your shell, as it overrides ADC.)*
 
-- **Option B — AI Studio API key (no GCP billing setup required)**:
+- **Option B: AI Studio API key (no GCP billing setup required)**:
   Create a key at [aistudio.google.com](https://aistudio.google.com/) and export it:
   ```bash
   export GEMINI_API_KEY="your-api-key"
@@ -108,13 +109,13 @@ agents-cli playground
 ### Option 2: Standalone `k8s-investigate` CLI
 
 ```bash
-# Analyze a log file with Gemini
+# Analyze a log file with Gemini (defaults to boxed incident card output; supports box, markdown, json)
 uv run k8s-investigate examples/oom_crashloop.log --verbose
 
-# Ask a targeted question and output JSON
+# Ask a targeted question and output Markdown or JSON
 uv run k8s-investigate examples/oom_crashloop.log \
   --query "Why did orders-api fail readiness probes?" \
-  --format json
+  --format markdown
 
 # Pipe logs directly from kubectl
 kubectl logs deploy/orders-api --all-containers --timestamps | uv run k8s-investigate -

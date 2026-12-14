@@ -13,7 +13,7 @@ from k8s_investigator.cli import main
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
 
-def test_cli_offline_markdown_and_json_output(
+def test_cli_offline_box_markdown_and_json_output(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     log_file = EXAMPLES_DIR / "oom_crashloop.log"
@@ -21,9 +21,16 @@ def test_cli_offline_markdown_and_json_output(
     assert exit_code == 0
 
     captured = capsys.readouterr()
-    assert "# Kubernetes Log Investigation Report" in captured.out
-    assert "OOMKilled" in captured.out
+    assert "KUBERNETES INCIDENT INVESTIGATION" in captured.out
+    assert "INCIDENT_OOM_KILLED" in captured.out
+    assert "Diagnostic signature: K8S_OOM_KILLED" in captured.out
     assert "[step 1]" in captured.err
+
+    exit_code_md = main([str(log_file), "--offline", "--format", "markdown"])
+    assert exit_code_md == 0
+    captured_md = capsys.readouterr()
+    assert "# Kubernetes Log Investigation Report" in captured_md.out
+    assert "OOMKilled" in captured_md.out
 
     out_json = tmp_path / "report.json"
     exit_code_json = main(

@@ -19,6 +19,7 @@ from k8s_investigator.k8s_tools import (
     list_k8s_contexts,
 )
 from k8s_investigator.log_tools import LogStore
+from k8s_investigator.models import format_incident_box
 
 _STATE_KEY = "k8s_log_records"
 
@@ -33,12 +34,7 @@ Log & live Kubernetes cluster workflow:
   - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
   - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
 - Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
-- Present your final answer in Markdown with:
-  1. Executive Summary
-  2. Primary Root Cause
-  3. Detailed Findings & Supporting Evidence (citing `source:line_number`, timestamp, pod/event details, and verbatim log excerpts)
-  4. Incident Timeline
-  5. Recommended Next Steps
+- After completing your investigation, call `format_incident_report` to build the structured terminal report box, and output the returned `formatted_report` text verbatim (do not wrap it in markdown code fences or alter the box borders) unless the user explicitly asks for another format.
 """
 )
 
@@ -177,6 +173,39 @@ def extract_timeline(
     )
 
 
+def format_incident_report(
+    incident_title: str,
+    status_code: str,
+    severity: str,
+    confidence_percent: int,
+    summary: str,
+    detected_condition: str,
+    root_cause_headline: str,
+    root_cause_body: str,
+    possible_causes: list[str],
+    diagnostic_signature: str,
+    evidence: list[str],
+    timeline: list[str],
+    next_steps: list[str],
+) -> dict[str, str]:
+    """Format the final Kubernetes incident report into a clean Unicode-bordered terminal card."""
+    formatted = format_incident_box(
+        incident_title=incident_title,
+        status_code=status_code,
+        severity=severity,
+        confidence_percent=confidence_percent,
+        summary_lines=[summary, "", "Detected condition:", f"  {detected_condition}"],
+        root_cause_headline=root_cause_headline,
+        root_cause_body=root_cause_body,
+        possible_causes=possible_causes,
+        diagnostic_signature=diagnostic_signature,
+        evidence_lines=evidence,
+        timeline_lines=timeline,
+        next_steps=next_steps,
+    )
+    return {"formatted_report": formatted}
+
+
 def create_adk_agent(model: str | None = None) -> LlmAgent:
     """Create the ADK LlmAgent instance used by `agents-cli` and `adk`."""
     return LlmAgent(
@@ -199,5 +228,6 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
             search_logs,
             get_log_window,
             extract_timeline,
+            format_incident_report,
         ],
     )
