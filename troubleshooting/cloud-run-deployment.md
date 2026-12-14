@@ -166,6 +166,8 @@ agents-cli run "Investigate these pasted logs:
 
 Verified output (`35s`, `exit code 0`, `Session: 160934af-661b-41a9-92a7-8d57366eec90`): returned `k8s_investigation_agent` agent card and full boxed `OOMKilled` investigation report.
 
+![Public Cloud Run agents-cli run response with session continuity](images/17-cloud-run-public-cli-response.jpg)
+
 ---
 
 ## 6. Locking Down Access After the Demo
