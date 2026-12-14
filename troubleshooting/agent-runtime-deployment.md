@@ -97,7 +97,7 @@ Deployment result (`4m17s`, `exit code 0`):
 
 ![Agent Runtime deployment succeeded output](images/08-agent-runtime-deploy-success.jpg)
 
-### Verifying and Querying the Deployed Agent
+### Verifying the Deployed Agent
 
 List active deployments in `us-east1`:
 
@@ -106,7 +106,13 @@ unset GEMINI_API_KEY GOOGLE_API_KEY
 agents-cli deploy --list --project k8s-investigation-agent-517622
 ```
 
-Query the remote Agent Runtime engine directly via ADK SSE (`:streamQuery`):
+---
+
+## 5. How to Use the Deployed Agent
+
+Callers targeting the Reasoning Engine endpoint (`projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880`) need Vertex AI Reasoning Engine query permission (such as `roles/aiplatform.user`) on `k8s-investigation-agent-517622`.
+
+### Option A: `agents-cli run` (Terminal + Multi-Turn Sessions)
 
 ```bash
 unset GEMINI_API_KEY GOOGLE_API_KEY
@@ -118,15 +124,79 @@ agents-cli run "Investigate these pasted logs:
   --url https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880
 ```
 
-Verified remote output (`43s`, `exit code 0`, `Session: 7335795895230791680`):
+![Remote CLI response from GCP Agent Runtime](images/09-agent-runtime-cli-run-response.png)
 
-- Identified `Pod billing-api Terminated by OOMKilled (ExitCode 137)` (`STATUS: OOM_KILLED`, `SEVERITY: CRITICAL`, `CONFIDENCE: 93%`) with verbatim `pasted-logs:1..3` evidence and JVM `-XX:MaxRAMPercentage` remediation steps.
+Continue the same session using the `Session:` ID printed at the bottom of the response:
+
+```bash
+agents-cli run "What memory limit should I increase it to?" \
+  --mode adk \
+  --url https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880 \
+  --session-id 7335795895230791680
+```
+
+### Option B: Google Cloud Console Playground
+
+1. Open `https://console.cloud.google.com/vertex-ai/agents/agent-engines/locations/us-east1/agent-engines/8474216490734714880?project=k8s-investigation-agent-517622`.
+2. Click **Playground** in the left navigation bar to chat interactively and view **Dashboard**, **Sessions**, and **Traces**.
+
+### Option C: Direct REST / `curl` (`:streamQuery`)
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  "https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880:streamQuery" \
+  -d '{
+    "class_method": "async_stream_query",
+    "input": {
+      "user_id": "sre-oncall",
+      "message": "Investigate these pasted logs:\n2026-12-14T10:00:01Z ERROR kernel Out of memory: Killed process 88 (java)"
+    }
+  }'
+```
+
+![Streamed tool calls and boxed response from curl :streamQuery](images/10-agent-runtime-curl-streamquery-response.png)
+
+*(Add `"session_id": "<SESSION_ID>"` inside `"input"` to continue an existing conversation.)*
+
+### Option D: Python Client (`google.auth` + `requests`)
+
+```python
+import json
+import google.auth
+import google.auth.transport.requests
+import requests
+
+creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+creds.refresh(google.auth.transport.requests.Request())
+
+url = "https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880:streamQuery"
+resp = requests.post(
+    url,
+    headers={"Authorization": f"Bearer {creds.token}"},
+    json={
+        "class_method": "async_stream_query",
+        "input": {"user_id": "alertmanager", "message": "Investigate these pasted logs: ..."},
+    },
+    stream=True,
+    timeout=120,
+)
+resp.raise_for_status()
+
+for line in resp.iter_lines(decode_unicode=True):
+    if line:
+        event = json.loads(line)
+        for part in (event.get("content") or {}).get("parts", []):
+            if "text" in part:
+                print(part["text"])
+```
 
 > **Note on cluster reachability from Agent Runtime:** Hosted agent inference works immediately on Agent Runtime (`GOOGLE_CLOUD_LOCATION=global`), whereas live `kubectl` inspection tools running inside the hosted container can only reach Kubernetes clusters accessible over GCP networking/VPC (not a local developer cluster). Securely connecting the hosted agent to remote clusters is covered by MCP integration in Pillar 2.
 
 ---
 
-## 5. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
+## 6. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
 
 When deploying directly with `agents-cli deploy` (before running `deployment/terraform/single-project/apis.tf`), container startup sets `GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY=true`. ADK's GCP resource detector (`google/adk/telemetry/_gcp_resource.py`, `_fetch_project`) then calls `cloudresourcemanager.googleapis.com` to read project metadata and logs a `403 PermissionDenied (SERVICE_DISABLED)` traceback in Cloud Logging if that API is not enabled yet.
 
