@@ -32,6 +32,9 @@ def test_offline_investigation_oom_example() -> None:
 
     assert report.mode == "offline"
     assert report.overall_severity == "critical"
+    assert report.confidence_percent == 98
+    assert report.confidence_breakdown is not None
+    assert "known_signature=+25" in report.confidence_breakdown
     assert len(recorded_steps) >= 3
     finding_titles = [f.title for f in report.findings]
     assert any("OOMKilled" in title for title in finding_titles)

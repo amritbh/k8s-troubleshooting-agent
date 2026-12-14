@@ -9,6 +9,11 @@ from typing import Any, Callable
 from google import genai
 from google.genai import types
 
+from k8s_investigator.confidence import (
+    ConfidenceSignals,
+    compute_confidence_score,
+    has_known_k8s_signature,
+)
 from k8s_investigator.log_tools import LogStore, build_investigation_tools
 from k8s_investigator.models import (
     EvidenceItem,
@@ -222,11 +227,14 @@ class K8sInvestigationAgent:
         """Run a log investigation and return a structured InvestigationReport."""
         summary = store.summarize()
         if store.total_lines == 0:
+            score, breakdown = compute_confidence_score(ConfidenceSignals())
             return InvestigationReport(
                 mode="offline" if offline else "llm",
                 model=None if offline else self.model,
                 query=query,
                 log_summary=summary,
+                confidence_percent=score,
+                confidence_breakdown=breakdown,
                 executive_summary="No log lines were provided in the input.",
                 primary_root_cause="Insufficient data: the supplied log input is empty.",
                 overall_severity="low",
@@ -375,11 +383,19 @@ class K8sInvestigationAgent:
                 "If an incident is still suspected, include earlier logs (`--previous`), kube-apiserver/scheduler events (`kubectl get events --sort-by=.lastTimestamp`), or describe output."
             ]
 
+        score, breakdown = _score_investigation(
+            findings=findings,
+            timeline=timeline,
+            steps=steps,
+            summary=summary,
+        )
         return InvestigationReport(
             mode="offline",
             model=None,
             query=query,
             log_summary=summary,
+            confidence_percent=score,
+            confidence_breakdown=breakdown,
             executive_summary=executive_summary,
             primary_root_cause=primary_root_cause,
             overall_severity=overall,
@@ -505,6 +521,13 @@ class K8sInvestigationAgent:
                 json.dumps(json.loads(raw_json))
             )
 
+        score, breakdown = _score_investigation(
+            findings=synthesis.findings,
+            timeline=synthesis.timeline,
+            steps=steps,
+            summary=summary,
+            diagnostic_signature=synthesis.diagnostic_signature or "",
+        )
         return InvestigationReport(
             mode="llm",
             model=self.model,
@@ -512,7 +535,8 @@ class K8sInvestigationAgent:
             log_summary=summary,
             incident_title=synthesis.incident_title,
             incident_status=synthesis.incident_status,
-            confidence_percent=synthesis.confidence_percent,
+            confidence_percent=score,
+            confidence_breakdown=breakdown,
             diagnostic_signature=synthesis.diagnostic_signature,
             executive_summary=synthesis.executive_summary,
             primary_root_cause=synthesis.primary_root_cause,
@@ -522,3 +546,35 @@ class K8sInvestigationAgent:
             next_steps=synthesis.next_steps,
             investigation_steps=steps,
         )
+
+
+def _score_investigation(
+    *,
+    findings: list[Finding],
+    timeline: list[TimelineEvent],
+    steps: list[InvestigationStep],
+    summary: dict[str, Any],
+    diagnostic_signature: str = "",
+) -> tuple[int, str]:
+    """Compute a deterministic confidence score from observed evidence and tool coverage."""
+    evidence_count = sum(len(f.evidence) for f in findings)
+    known_sig = any(
+        f.category != "general_errors"
+        or has_known_k8s_signature(f"{f.title} {f.root_cause} {diagnostic_signature}")
+        for f in findings
+    )
+    tool_names = {s.tool_name for s in steps}
+    corroborated = len(
+        tool_names & {"detect_k8s_patterns", "extract_timeline", "get_log_window", "search_logs"}
+    )
+    return compute_confidence_score(
+        ConfidenceSignals(
+            has_finding=bool(findings),
+            known_signature_match=known_sig,
+            evidence_count=evidence_count,
+            timeline_count=len(timeline),
+            corroborated_sources=max(corroborated, min(2, len(findings))),
+            context_inspected=bool(tool_names & {"get_log_window", "search_logs"}),
+            no_incident_verified=bool(summary.get("total_lines", 0) > 0),
+        )
+    )
