@@ -142,6 +142,8 @@ agents-cli run "What memory limit should I increase it to?" \
 
 ![Playground greeting and capability overview in Google Cloud Console](images/13-agent-runtime-playground-intro.jpg)
 
+![Playground multi-turn cluster investigation capabilities overview](images/14-agent-runtime-playground-capabilities.jpg)
+
 ![Playground session running tool calls in Google Cloud Console](images/11-agent-runtime-playground-tool-events.jpg)
 
 ![Playground root-cause response output in Google Cloud Console](images/12-agent-runtime-playground-response.jpg)
