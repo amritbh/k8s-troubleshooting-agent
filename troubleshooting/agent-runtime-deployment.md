@@ -140,6 +140,8 @@ agents-cli run "What memory limit should I increase it to?" \
 1. Open `https://console.cloud.google.com/vertex-ai/agents/agent-engines/locations/us-east1/agent-engines/8474216490734714880?project=k8s-investigation-agent-517622`.
 2. Click **Playground** in the left navigation bar to chat interactively and view **Dashboard**, **Sessions**, and **Traces**.
 
+![Playground greeting and capability overview in Google Cloud Console](images/13-agent-runtime-playground-intro.jpg)
+
 ![Playground session running tool calls in Google Cloud Console](images/11-agent-runtime-playground-tool-events.jpg)
 
 ![Playground root-cause response output in Google Cloud Console](images/12-agent-runtime-playground-response.jpg)
