@@ -142,3 +142,7 @@ gcloud projects get-iam-policy k8s-investigation-agent-517622 \
   --filter="bindings.members:service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com" \
   --format="table(bindings.role)"
 ```
+
+Once `cloudresourcemanager.googleapis.com` is enabled and the service is redeployed, OpenTelemetry metrics populate cleanly on the **Gemini Platform -> Deployments -> k8s-investigator -> Dashboard** view (sessions, invocations, P95 agent latency, and input/output token counts) with zero `403` errors in Cloud Logging:
+
+![Gemini Platform Agent Runtime dashboard showing OpenTelemetry latency and token metrics](images/07-agent-runtime-dashboard-telemetry.jpg)
