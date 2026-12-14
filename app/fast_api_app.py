@@ -24,17 +24,17 @@ from google.adk.runners import Runner
 
 from app.app_utils import services
 from app.app_utils.a2a import attach_a2a_routes
-from app.app_utils.reasoning_engine_adapter import (
-    attach_reasoning_engine_routes,
-)
 
 load_dotenv()
 allow_origins = (
     os.getenv("ALLOW_ORIGINS", "").split(",") if os.getenv("ALLOW_ORIGINS") else None
 )
-otel_to_cloud = os.environ.get(
-    "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY", ""
-).lower() in ("true", "1")
+otel_to_cloud = True
+# Cloud Run marks about one request every 10 s per instance as sampled
+# (https://cloud.google.com/run/docs/trace), and a load balancer or caller can do
+# the same on GKE. The default sampler follows that flag and drops every span of
+# the other requests, so record a trace for each request.
+os.environ.setdefault("OTEL_TRACES_SAMPLER", "always_on")
 
 AGENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -73,10 +73,6 @@ app: FastAPI = get_fast_api_app(
 )
 app.title = "k8s-investigator"
 app.description = "API for interacting with the Agent k8s-investigator"
-
-# Proxy routes so the Google Cloud console playground (reasoning_engine SDK) can
-# talk to this agent alongside the native adk_api routes.
-attach_reasoning_engine_routes(app)
 
 
 # Main execution
