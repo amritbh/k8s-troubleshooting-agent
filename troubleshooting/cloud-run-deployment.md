@@ -168,9 +168,52 @@ Verified output (`35s`, `exit code 0`, `Session: 160934af-661b-41a9-92a7-8d57366
 
 ![Public Cloud Run agents-cli run response with session continuity](images/17-cloud-run-public-cli-response.jpg)
 
+You can also open the public ADK Web UI directly in your browser at `https://k8s-investigator-791057061769.us-east1.run.app/dev-ui/`:
+
+![Public ADK Web UI live on Cloud Run](images/25-cloud-run-adk-web-ui.jpg)
+
 ---
 
-## 6. Locking Down Access After the Demo
+## 6. Cloud Run Console Configuration & Observability Gallery
+
+### Service Overview (`us-east1`)
+Shows `k8s-investigator` active under Cloud Run Services in `us-east1`:
+
+![Cloud Run Overview listing k8s-investigator service](images/18-cloud-run-overview.jpg)
+
+### Containers, Ports, Resources & Environment Variables
+Shows the Artifact Registry container image (`port: 8080`), `4 GiB` memory / `1` CPU allocation, `GOOGLE_CLOUD_LOCATION=global`, `ALLOWED_CIDRS=*`, `AGENT_VERSION=0.1.0`, and `APP_URL`:
+
+![Cloud Run container settings and environment variables](images/24-cloud-run-containers-env.jpg)
+
+### Networking: Ingress & Public HTTPS Endpoints
+Shows **Ingress: All** (`Allow direct access to your service from the internet`) and both public HTTPS endpoints (`https://k8s-investigator-791057061769.us-east1.run.app` and `https://k8s-investigator-xii7bnyluq-ue.a.run.app`):
+
+![Cloud Run ingress and HTTPS endpoint URLs](images/21-cloud-run-ingress-endpoints.jpg)
+
+### Networking: Direct VPC Egress (`k8s-agent-prod-vpc`)
+Shows outbound traffic routed directly (`Route all traffic to the VPC`) into `k8s-agent-prod-vpc` and `k8s-agent-egress-subnet` (backed by `k8s-agent-router` + `k8s-agent-nat`):
+
+![Cloud Run Direct VPC egress into k8s-agent-prod-vpc and k8s-agent-egress-subnet](images/20-cloud-run-vpc-egress.jpg)
+
+### Security & Public Demo IAM Binding
+Shows IAM authentication enabled alongside the `allUsers` `roles/run.invoker` grant for public demo access, running with the Compute Engine default service account and Google-managed encryption:
+
+![Cloud Run Security tab showing allUsers public invoker binding and service account](images/22-cloud-run-security-iam.jpg)
+
+### Scaling, Instance-Based Billing & Concurrency
+Shows auto-scaling (`0` to `10` instances), instance-based billing (`--no-cpu-throttling`), `300` second request timeout, and `8` concurrent requests per instance:
+
+![Cloud Run scaling, concurrency, and instance-based billing settings](images/23-cloud-run-scaling-concurrency.jpg)
+
+### Observability Metrics
+Shows live `2xx` request count, request latencies, end-to-end latency breakdown, active container instance count, and billable instance time:
+
+![Cloud Run Observability metrics dashboard](images/19-cloud-run-observability-metrics.jpg)
+
+---
+
+## 7. Locking Down Access After the Demo
 
 To restrict the service back to internal/corporate CIDRs and require IAM auth:
 
