@@ -39,7 +39,7 @@ def test_adk_root_agent_has_expected_tools() -> None:
         "get_pod_details",
         "get_deployment_history",
         "get_k8s_events",
-        "get_node_conditions",
+        "get_nodes_info",
         "get_service_endpoints",
         "summarize_logs",
         "detect_k8s_patterns",
@@ -126,6 +126,12 @@ def test_adk_format_incident_report() -> None:
         {},
         ctx,
         {"event_count": 3, "events": [{"reason": "Failed", "message": "ErrImagePull"}]},
+    )
+    _record_tool_signal(
+        SimpleNamespace(name="get_nodes_info"),
+        {},
+        ctx,
+        {"node_count": 1, "nodes": [{"name": "worker-1", "ready": True}]},
     )
 
     res = format_incident_report(

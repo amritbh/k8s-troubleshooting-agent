@@ -7,7 +7,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 - **Pillar 1: BUILD (In Progress / Foundation Complete)**:
   - [x] `agents-cli` + ADK setup (`app/agent.py`, `agents-cli-manifest.yaml`) alongside standalone `k8s-investigate` CLI & `--offline` deterministic analyzer.
   - [x] Log ingestion & tool-guided evidence extraction (`summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, `get_log_window`).
-  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, `get_service_endpoints`, `fetch_pod_logs`).
+  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, `fetch_pod_logs`).
   - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
   - [x] 10-case evaluation suite (`tests/eval/datasets/k8s-incidents-10.json`, `tests/eval/eval_config.yaml`) for LLM-as-judge grading via `agents-cli eval`.
 - **Pillar 2: DEPLOY & SCALE (Planned)**:
@@ -27,7 +27,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - Parses plain-text, `[pod/container]`-prefixed, `klog`, and JSON-structured logs from files, directories, or `stdin`.
   - Indexes every line with 1-based line numbers, source file paths, timestamps, log levels, pods, and containers.
 - **Read-Only Live Kubernetes Tools (`src/k8s_investigator/k8s_tools.py`)**:
-  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
+  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
 - **Evidence-Grounded Reports (`src/k8s_investigator/models.py`)**:
   - Outputs structured Pydantic reports (`InvestigationReport`) rendered as a **boxed terminal card** (`box`), **Markdown**, or **JSON**, citing verbatim `source:line_number` evidence, timelines, and remediation steps.
 - **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:

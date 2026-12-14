@@ -206,38 +206,124 @@ def get_k8s_events(
     return {"event_count": len(events), "events": events}
 
 
-def get_node_conditions(
+def _format_node_conditions(status: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract normalized condition dictionaries from a Kubernetes Node status."""
+    return [
+        {
+            "type": c.get("type"),
+            "status": c.get("status"),
+            "reason": c.get("reason"),
+            "message": c.get("message"),
+        }
+        for c in status.get("conditions", [])
+    ]
+
+
+def _extract_node_roles(labels: dict[str, str]) -> list[str]:
+    """Derive Kubernetes node roles from standard node-role labels."""
+    roles: list[str] = []
+    prefix = "node-role.kubernetes.io/"
+    for key in sorted(labels):
+        if key.startswith(prefix):
+            role = key[len(prefix) :]
+            if role:
+                roles.append(role)
+    return roles
+
+
+def _fetch_node_metrics(
+    node_name: str = "",
+    context: str = "",
+) -> tuple[dict[str, dict[str, str]], str]:
+    """Query `kubectl top node(s)` when metrics-server is installed; non-fatal if absent."""
+    args = ["top", "node", node_name, "--no-headers"] if node_name else ["top", "nodes", "--no-headers"]
+    ok, output = _run_kubectl(args, context=context)
+    if not ok:
+        return {}, output
+
+    metrics: dict[str, dict[str, str]] = {}
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) >= 5:
+            metrics[parts[0]] = {
+                "cpu_cores": parts[1],
+                "cpu_percent": parts[2],
+                "memory": parts[3],
+                "memory_percent": parts[4],
+            }
+    return metrics, ""
+
+
+def get_nodes_info(
     node_name: str = "",
     context: str = "",
 ) -> dict[str, Any]:
-    """Inspect Kubernetes node health conditions (Ready, MemoryPressure, DiskPressure, PIDPressure)."""
+    """Inspect full node details (status, conditions, capacity, allocatable, taints, roles, and usage)."""
     args = ["get", "node", node_name] if node_name else ["get", "nodes"]
     ok, data = _run_kubectl_json(args, context=context)
     if not ok:
         return data
 
+    metrics_by_node, metrics_err = _fetch_node_metrics(node_name=node_name, context=context)
     items = [data] if node_name else data.get("items", [])
     nodes: list[dict[str, Any]] = []
     for node in items:
         meta = node.get("metadata", {})
+        spec = node.get("spec", {})
         status = node.get("status", {})
-        conditions = [
-            {
-                "type": c.get("type"),
-                "status": c.get("status"),
-                "reason": c.get("reason"),
-                "message": c.get("message"),
-            }
-            for c in status.get("conditions", [])
+        labels = meta.get("labels", {})
+        conditions = _format_node_conditions(status)
+        ready = any(c.get("type") == "Ready" and c.get("status") == "True" for c in conditions)
+        pressure_conditions = [
+            c.get("type")
+            for c in conditions
+            if c.get("type") in {"MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable"}
+            and c.get("status") not in {"False", "Unknown", None}
         ]
+        if any(c.get("type") == "Ready" and c.get("status") != "True" for c in conditions):
+            pressure_conditions.insert(0, "NotReady")
+
+        node_info = status.get("nodeInfo", {})
+        name = meta.get("name")
         nodes.append(
             {
-                "name": meta.get("name"),
-                "allocatable": status.get("allocatable", {}),
+                "name": name,
+                "roles": _extract_node_roles(labels),
+                "ready": ready,
+                "unschedulable": bool(spec.get("unschedulable", False)),
+                "pressure_conditions": pressure_conditions,
                 "conditions": conditions,
+                "capacity": status.get("capacity", {}),
+                "allocatable": status.get("allocatable", {}),
+                "taints": [
+                    {
+                        "key": t.get("key"),
+                        "value": t.get("value"),
+                        "effect": t.get("effect"),
+                    }
+                    for t in spec.get("taints", [])
+                ],
+                "labels": labels,
+                "addresses": status.get("addresses", []),
+                "node_info": {
+                    "kubelet_version": node_info.get("kubeletVersion"),
+                    "container_runtime": node_info.get("containerRuntimeVersion"),
+                    "os_image": node_info.get("osImage"),
+                    "kernel_version": node_info.get("kernelVersion"),
+                    "architecture": node_info.get("architecture"),
+                },
+                "usage": metrics_by_node.get(name) if name else None,
             }
         )
-    return {"node_count": len(nodes), "nodes": nodes}
+
+    result: dict[str, Any] = {
+        "node_count": len(nodes),
+        "metrics_available": bool(metrics_by_node),
+        "nodes": nodes,
+    }
+    if metrics_err:
+        result["metrics_note"] = f"Live node metrics unavailable: {metrics_err}"
+    return result
 
 
 def fetch_raw_pod_logs(
