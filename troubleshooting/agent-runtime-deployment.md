@@ -120,4 +120,25 @@ Verified remote output (`43s`, `exit code 0`, `Session: 7335795895230791680`):
 
 - Identified `Pod billing-api Terminated by OOMKilled (ExitCode 137)` (`STATUS: OOM_KILLED`, `SEVERITY: CRITICAL`, `CONFIDENCE: 93%`) with verbatim `pasted-logs:1..3` evidence and JVM `-XX:MaxRAMPercentage` remediation steps.
 
-> **Note on live cluster tools from Agent Runtime:** Pasted-log analysis works immediately on Agent Runtime (`GOOGLE_CLOUD_LOCATION=global`), whereas live `kubectl` inspection tools inside the hosted container can only reach Kubernetes clusters accessible over GCP networking/VPC (not a local Docker `kind` cluster). In Pillar 2, MCP integration bridges remote cluster access securely.
+> **Note on cluster reachability from Agent Runtime:** Hosted agent inference works immediately on Agent Runtime (`GOOGLE_CLOUD_LOCATION=global`), whereas live `kubectl` inspection tools running inside the hosted container can only reach Kubernetes clusters accessible over GCP networking/VPC (not a local developer cluster). Securely connecting the hosted agent to remote clusters is covered by MCP integration in Pillar 2.
+
+---
+
+## 5. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
+
+When deploying directly with `agents-cli deploy` (before running `deployment/terraform/single-project/apis.tf`), container startup sets `GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY=true`. ADK's GCP resource detector (`google/adk/telemetry/_gcp_resource.py`, `_fetch_project`) then calls `cloudresourcemanager.googleapis.com` to read project metadata and logs a `403 PermissionDenied (SERVICE_DISABLED)` traceback in Cloud Logging if that API is not enabled yet.
+
+Fix by enabling the Cloud Resource Manager API (already included in `bootstrap_services` inside `deployment/terraform/single-project/apis.tf`):
+
+```bash
+gcloud services enable cloudresourcemanager.googleapis.com --project=k8s-investigation-agent-517622
+```
+
+Verify the Reasoning Engine service account already holds `resourcemanager.projects.get` (included in `roles/aiplatform.reasoningEngineServiceAgent`):
+
+```bash
+gcloud projects get-iam-policy k8s-investigation-agent-517622 \
+  --flatten="bindings[].members" \
+  --filter="bindings.members:service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com" \
+  --format="table(bindings.role)"
+```
