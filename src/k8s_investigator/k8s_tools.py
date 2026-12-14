@@ -257,3 +257,194 @@ def fetch_raw_pod_logs(
     if previous:
         args.append("--previous")
     return _run_kubectl(args, context=context)
+
+
+def _resolve_deployment_from_pod(
+    pod_name: str,
+    namespace: str,
+    context: str,
+) -> tuple[bool, str | dict[str, Any]]:
+    """Resolve the owning Deployment name for a Pod via its ReplicaSet ownerReference."""
+    ok, pod_data = _run_kubectl_json(["get", "pod", pod_name, "-n", namespace], context=context)
+    if not ok:
+        return False, pod_data
+
+    owners = pod_data.get("metadata", {}).get("ownerReferences") or []
+    rs_owner = next((o for o in owners if o.get("kind") == "ReplicaSet"), None)
+    if not rs_owner or not rs_owner.get("name"):
+        owner_kinds = [f"{o.get('kind')}/{o.get('name')}" for o in owners]
+        return False, {
+            "error": (
+                f"Pod '{pod_name}' is not owned by a ReplicaSet "
+                f"(owners: {owner_kinds or ['none']})."
+            )
+        }
+
+    ok_rs, rs_data = _run_kubectl_json(
+        ["get", "rs", rs_owner["name"], "-n", namespace],
+        context=context,
+    )
+    if not ok_rs:
+        return False, rs_data
+
+    rs_owners = rs_data.get("metadata", {}).get("ownerReferences") or []
+    dep_owner = next((o for o in rs_owners if o.get("kind") == "Deployment"), None)
+    if not dep_owner or not dep_owner.get("name"):
+        return False, {
+            "error": f"ReplicaSet '{rs_owner['name']}' is not owned by a Deployment."
+        }
+    return True, str(dep_owner["name"])
+
+
+def _extract_rs_revision_entry(rs_item: dict[str, Any]) -> dict[str, Any]:
+    """Extract revision number, image tags, resources, and env key names from a ReplicaSet."""
+    meta = rs_item.get("metadata", {})
+    annotations = meta.get("annotations") or {}
+    rev_raw = annotations.get("deployment.kubernetes.io/revision")
+    revision = int(rev_raw) if rev_raw and str(rev_raw).isdigit() else 0
+
+    pod_spec = rs_item.get("spec", {}).get("template", {}).get("spec", {})
+    containers = []
+    for c in pod_spec.get("containers", []):
+        env_names = sorted(e.get("name") for e in (c.get("env") or []) if e.get("name"))
+        env_from_refs = []
+        for ef in c.get("envFrom") or []:
+            if "configMapRef" in ef:
+                env_from_refs.append(f"configmap:{ef['configMapRef'].get('name')}")
+            elif "secretRef" in ef:
+                env_from_refs.append(f"secret:{ef['secretRef'].get('name')}")
+        containers.append(
+            {
+                "name": c.get("name"),
+                "image": c.get("image"),
+                "resources": c.get("resources", {}),
+                "env_names": env_names,
+                "env_from_refs": sorted(env_from_refs),
+            }
+        )
+
+    status = rs_item.get("status", {})
+    return {
+        "revision": revision,
+        "replicaset": meta.get("name"),
+        "created_at": meta.get("creationTimestamp"),
+        "change_cause": annotations.get("kubernetes.io/change-cause"),
+        "replicas": status.get("replicas", 0),
+        "ready_replicas": status.get("readyReplicas", 0),
+        "containers": containers,
+    }
+
+
+def _diff_revisions(latest: dict[str, Any], previous: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare container images, resources, and env keys between two Deployment revisions."""
+    prev_by_name = {c["name"]: c for c in previous.get("containers", [])}
+    latest_by_name = {c["name"]: c for c in latest.get("containers", [])}
+    diffs: list[dict[str, Any]] = []
+
+    for cname, cur in latest_by_name.items():
+        old = prev_by_name.get(cname)
+        if old is None:
+            diffs.append({"container": cname, "change": "container_added", "new_image": cur.get("image")})
+            continue
+        if cur.get("image") != old.get("image"):
+            diffs.append(
+                {
+                    "container": cname,
+                    "change": "image_updated",
+                    "previous_image": old.get("image"),
+                    "current_image": cur.get("image"),
+                }
+            )
+        if cur.get("resources") != old.get("resources"):
+            diffs.append(
+                {
+                    "container": cname,
+                    "change": "resources_updated",
+                    "previous_resources": old.get("resources"),
+                    "current_resources": cur.get("resources"),
+                }
+            )
+        added_env = sorted(set(cur.get("env_names", [])) - set(old.get("env_names", [])))
+        removed_env = sorted(set(old.get("env_names", [])) - set(cur.get("env_names", [])))
+        if added_env or removed_env:
+            diffs.append(
+                {
+                    "container": cname,
+                    "change": "env_keys_updated",
+                    "added_env_keys": added_env,
+                    "removed_env_keys": removed_env,
+                }
+            )
+        if cur.get("env_from_refs") != old.get("env_from_refs"):
+            diffs.append(
+                {
+                    "container": cname,
+                    "change": "env_from_updated",
+                    "previous_refs": old.get("env_from_refs"),
+                    "current_refs": cur.get("env_from_refs"),
+                }
+            )
+
+    for cname in sorted(set(prev_by_name) - set(latest_by_name)):
+        diffs.append({"container": cname, "change": "container_removed"})
+
+    return diffs
+
+
+def get_deployment_history(
+    deployment_name: str = "",
+    pod_name: str = "",
+    namespace: str = "default",
+    max_revisions: int = 5,
+    context: str = "",
+) -> dict[str, Any]:
+    """Inspect Deployment rollout revisions and highlight image, resource, or env changes."""
+    ns = namespace or "default"
+    if not deployment_name and not pod_name:
+        return {"error": "Provide either deployment_name or pod_name."}
+
+    resolved_name = deployment_name
+    if not resolved_name:
+        ok_dep, dep_or_err = _resolve_deployment_from_pod(pod_name, ns, context)
+        if not ok_dep:
+            return dep_or_err  # type: ignore[return-value]
+        resolved_name = str(dep_or_err)
+
+    ok_dep_obj, dep_data = _run_kubectl_json(
+        ["get", "deployment", resolved_name, "-n", ns],
+        context=context,
+    )
+    if not ok_dep_obj:
+        return dep_data
+
+    match_labels = dep_data.get("spec", {}).get("selector", {}).get("matchLabels") or {}
+    rs_args = ["get", "rs", "-n", ns]
+    if match_labels:
+        selector_str = ",".join(f"{k}={v}" for k, v in sorted(match_labels.items()))
+        rs_args.extend(["-l", selector_str])
+
+    ok_rs_list, rs_list_data = _run_kubectl_json(rs_args, context=context)
+    if not ok_rs_list:
+        return rs_list_data
+
+    owned_revisions: list[dict[str, Any]] = []
+    for item in rs_list_data.get("items", []):
+        owners = item.get("metadata", {}).get("ownerReferences") or []
+        if any(o.get("kind") == "Deployment" and o.get("name") == resolved_name for o in owners):
+            owned_revisions.append(_extract_rs_revision_entry(item))
+
+    owned_revisions.sort(key=lambda r: (r["revision"], r.get("created_at") or ""), reverse=True)
+    cap = max(1, min(max_revisions, 20))
+    revisions = owned_revisions[:cap]
+
+    changes_from_previous: list[dict[str, Any]] = []
+    if len(revisions) >= 2:
+        changes_from_previous = _diff_revisions(revisions[0], revisions[1])
+
+    return {
+        "deployment": resolved_name,
+        "namespace": ns,
+        "total_revisions_found": len(owned_revisions),
+        "revisions": revisions,
+        "changes_from_previous": changes_from_previous,
+    }

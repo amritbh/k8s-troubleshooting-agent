@@ -156,3 +156,130 @@ def test_get_cluster_pods_details_events_nodes_and_logs(
     ok, raw_logs = k8s_tools.fetch_raw_pod_logs("api-0", namespace="prod", previous=True, context="prod-ctx")
     assert ok is True
     assert "OOMKilled" in raw_logs
+
+
+def test_get_deployment_history_from_pod_and_diff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert "error" in k8s_tools.get_deployment_history()
+
+    pod_payload = {
+        "metadata": {
+            "name": "orders-api-rev2-xyz",
+            "ownerReferences": [{"kind": "ReplicaSet", "name": "orders-api-rev2"}],
+        }
+    }
+    rs_single_payload = {
+        "metadata": {
+            "name": "orders-api-rev2",
+            "ownerReferences": [{"kind": "Deployment", "name": "orders-api"}],
+        }
+    }
+    dep_payload = {
+        "metadata": {"name": "orders-api", "namespace": "prod"},
+        "spec": {"selector": {"matchLabels": {"app": "orders-api"}}},
+    }
+    rs_list_payload = {
+        "items": [
+            {
+                "metadata": {
+                    "name": "orders-api-rev1",
+                    "creationTimestamp": "2026-12-13T09:00:00Z",
+                    "ownerReferences": [{"kind": "Deployment", "name": "orders-api"}],
+                    "annotations": {"deployment.kubernetes.io/revision": "1"},
+                },
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": "orders-api",
+                                    "image": "ghcr.io/org/orders-api:v2.4.0",
+                                    "resources": {"limits": {"memory": "1Gi"}},
+                                    "env": [{"name": "DB_HOST", "value": "pg"}],
+                                }
+                            ]
+                        }
+                    }
+                },
+                "status": {"replicas": 0, "readyReplicas": 0},
+            },
+            {
+                "metadata": {
+                    "name": "orders-api-rev2",
+                    "creationTimestamp": "2026-12-13T09:55:00Z",
+                    "ownerReferences": [{"kind": "Deployment", "name": "orders-api"}],
+                    "annotations": {
+                        "deployment.kubernetes.io/revision": "2",
+                        "kubernetes.io/change-cause": "Upgrade to v2.4.1 and tune memory",
+                    },
+                },
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": "orders-api",
+                                    "image": "ghcr.io/org/orders-api:v2.4.1",
+                                    "resources": {"limits": {"memory": "512Mi"}},
+                                    "env": [
+                                        {"name": "DB_HOST", "value": "pg"},
+                                        {"name": "CACHE_WARMUP", "value": "true"},
+                                    ],
+                                    "envFrom": [{"configMapRef": {"name": "orders-cfg"}}],
+                                }
+                            ]
+                        }
+                    }
+                },
+                "status": {"replicas": 1, "readyReplicas": 0},
+            },
+        ]
+    }
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        if cmd[:3] == ["kubectl", "get", "pod"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(pod_payload), stderr="")
+        if cmd[:3] == ["kubectl", "get", "rs"] and "orders-api-rev2" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(rs_single_payload), stderr="")
+        if cmd[:3] == ["kubectl", "get", "deployment"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(dep_payload), stderr="")
+        if cmd[:3] == ["kubectl", "get", "rs"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(rs_list_payload), stderr="")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    history = k8s_tools.get_deployment_history(pod_name="orders-api-rev2-xyz", namespace="prod")
+    assert history["deployment"] == "orders-api"
+    assert history["total_revisions_found"] == 2
+    assert [r["revision"] for r in history["revisions"]] == [2, 1]
+    assert history["revisions"][0]["change_cause"] == "Upgrade to v2.4.1 and tune memory"
+
+    changes = {c["change"]: c for c in history["changes_from_previous"]}
+    assert changes["image_updated"]["previous_image"] == "ghcr.io/org/orders-api:v2.4.0"
+    assert changes["image_updated"]["current_image"] == "ghcr.io/org/orders-api:v2.4.1"
+    assert changes["resources_updated"]["current_resources"] == {"limits": {"memory": "512Mi"}}
+    assert changes["env_keys_updated"]["added_env_keys"] == ["CACHE_WARMUP"]
+    assert changes["env_from_updated"]["current_refs"] == ["configmap:orders-cfg"]
+
+
+def test_get_deployment_history_non_replicaset_pod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod_payload = {
+        "metadata": {
+            "name": "db-0",
+            "ownerReferences": [{"kind": "StatefulSet", "name": "db"}],
+        }
+    }
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0, stdout=json.dumps(pod_payload), stderr=""
+        ),
+    )
+
+    res = k8s_tools.get_deployment_history(pod_name="db-0")
+    assert "not owned by a ReplicaSet" in res["error"]
