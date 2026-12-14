@@ -40,14 +40,47 @@ As the project progresses beyond manual log inputs, planned milestones include:
 
 ## Setup
 
+### 1. Install Dependencies
+
 ```bash
 uv sync --dev
 ```
+
+### 2. (From Scratch) Create a Google Account & Claim the $300 Google Cloud Credit
+
+If you are starting from scratch and want to run the agent on Vertex AI using Google Cloud's $300 Free Trial credits:
+
+1. **Create a Google Account**: Sign up at [accounts.google.com](https://accounts.google.com/signup) if you don't already have one.
+2. **Activate the $300 Free Trial**:
+   - Visit [cloud.google.com/free](https://cloud.google.com/free) and click **Start free**.
+   - Sign in with your Google account and complete billing verification (Google Cloud requires a credit/debit card for identity verification).
+   - Once activated, you receive **$300 in free Google Cloud credits** (valid for 90 days).
+3. **Create a GCP Project & Link Billing**:
+   - In the [Google Cloud Console](https://console.cloud.google.com/), create a new project (for example, `k8s-investigation-agent`).
+   - Confirm your billing account is linked to that project (**Billing -> Account Management**).
+   - **Important for Vertex AI Gemini models**: Newer Gemini models on Vertex AI (such as `gemini-3.5-flash`) require upgrading your billing account from *Free Trial* to a **paid billing account** (otherwise Vertex AI returns `403 PERMISSION_DENIED`). Upgrading does **not** discard your $300 credits—remaining credits are still consumed before your card is billed. *(Tip: set a budget alert in **Billing -> Budgets & alerts** so you're notified before credits run out.)*
+4. **Authenticate Locally & Enable the Vertex AI API**:
+   - Install the [Google Cloud CLI (`gcloud`)](https://cloud.google.com/sdk/docs/install), then run:
+     ```bash
+     gcloud auth login
+     gcloud config set project <your-gcp-project-id>
+     gcloud auth application-default login
+     gcloud services enable aiplatform.googleapis.com --project=<your-gcp-project-id>
+     ```
+   - Or authenticate interactively via `agents-cli`:
+     ```bash
+     agents-cli login -i
+     ```
+
+### 3. Configure Environment Authentication
 
 Configure authentication using either **Vertex AI (Google Cloud ADC)** or an **AI Studio API key**:
 
 - **Option A — Vertex AI via `agents-cli login` / ADC**:
   Copy `app/.env.example` to `app/.env` and set your GCP project ID:
+  ```bash
+  cp app/.env.example app/.env
+  ```
   ```ini
   GOOGLE_GENAI_USE_VERTEXAI=TRUE
   GOOGLE_CLOUD_PROJECT=your-gcp-project-id
@@ -55,7 +88,8 @@ Configure authentication using either **Vertex AI (Google Cloud ADC)** or an **A
   ```
   *(Ensure no stale `GEMINI_API_KEY` is exported in your shell, as it overrides ADC.)*
 
-- **Option B — AI Studio API key**:
+- **Option B — AI Studio API key (no GCP billing setup required)**:
+  Create a key at [aistudio.google.com](https://aistudio.google.com/) and export it:
   ```bash
   export GEMINI_API_KEY="your-api-key"
   ```
