@@ -1,8 +1,10 @@
 metrics_to_run:
   - k8s_root_cause_and_evidence
+  - k8s_format_and_no_hallucination
 
 thresholds:
   k8s_root_cause_and_evidence: 3.5
+  k8s_format_and_no_hallucination: 3.5
 
 custom_metrics:
   - name: k8s_root_cause_and_evidence
@@ -23,6 +25,25 @@ custom_metrics:
       - Root cause accuracy compared to the Reference Answer
       - Verbatim supporting evidence (exact line numbers, log excerpts, timestamps)
       - Actionability of remediation steps
+
+      Return a JSON object with fields:
+      - "score": integer 1 to 5
+      - "explanation": concise justification
+
+  - name: k8s_format_and_no_hallucination
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    prompt_template: |
+      You are an expert Kubernetes SRE grading formatting compliance and grounding.
+
+      User Prompt:
+      {prompt}
+
+      Agent Response:
+      {response}
+
+      Score the Agent Response from 1 to 5 on:
+      - Follows the boxed terminal incident format (KUBERNETES INCIDENT INVESTIGATION, INCIDENT, STATUS, SEVERITY, CONFIDENCE, SUMMARY, ROOT CAUSE, SUPPORTING EVIDENCE, RECOMMENDED NEXT STEPS)
+      - Grounded strictly in the provided logs/events without inventing pod names, timestamps, or unverified causes
 
       Return a JSON object with fields:
       - "score": integer 1 to 5

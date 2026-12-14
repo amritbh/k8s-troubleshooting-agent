@@ -22,6 +22,7 @@ from k8s_investigator.k8s_tools import (
     get_k8s_events,
     get_node_conditions,
     get_pod_details,
+    get_service_endpoints,
     list_k8s_contexts,
 )
 from k8s_investigator.log_tools import LogStore
@@ -38,7 +39,7 @@ Log & live Kubernetes cluster workflow:
 - If the user provides a log file or directory path, call `load_logs_from_path` first.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
-  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
+  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, `get_service_endpoints` (for service selector and ready vs not-ready endpoints checks), and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
   - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
 - Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
 - After completing your investigation, call `format_incident_report` to build the structured terminal report box, and output the returned `formatted_report` text verbatim (do not wrap it in markdown code fences or alter the box borders) unless the user explicitly asks for another format.
@@ -205,6 +206,7 @@ def _record_tool_signal(
         "get_k8s_events": "k8s_events",
         "get_deployment_history": "deployment_history",
         "get_node_conditions": "node_conditions",
+        "get_service_endpoints": "service_endpoints",
     }
     if tool_name in source_map and "error" not in tool_response:
         sources.add(source_map[tool_name])
@@ -308,6 +310,7 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
             get_deployment_history,
             get_k8s_events,
             get_node_conditions,
+            get_service_endpoints,
             summarize_logs,
             detect_k8s_patterns,
             search_logs,

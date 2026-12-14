@@ -283,3 +283,47 @@ def test_get_deployment_history_non_replicaset_pod(
 
     res = k8s_tools.get_deployment_history(pod_name="db-0")
     assert "not owned by a ReplicaSet" in res["error"]
+
+
+def test_get_service_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    svc_payload = {
+        "items": [
+            {
+                "metadata": {"name": "payments-api", "namespace": "prod"},
+                "spec": {
+                    "type": "ClusterIP",
+                    "selector": {"app": "payments-api"},
+                    "ports": [{"name": "http", "port": 80, "targetPort": 8080}],
+                },
+            }
+        ]
+    }
+    ep_payload = {
+        "items": [
+            {
+                "metadata": {"name": "payments-api", "namespace": "prod"},
+                "subsets": [
+                    {
+                        "ports": [{"port": 8080}],
+                        "notReadyAddresses": [
+                            {"ip": "10.244.0.9", "targetRef": {"name": "payments-api-0"}}
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        if cmd[:3] == ["kubectl", "get", "services"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(svc_payload), stderr="")
+        if cmd[:3] == ["kubectl", "get", "endpoints"]:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(ep_payload), stderr="")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    res = k8s_tools.get_service_endpoints(namespace="prod")
+    assert res["service_count"] == 1
+    svc = res["services"][0]
+    assert svc["has_ready_endpoints"] is False
+    assert svc["not_ready_endpoints"][0]["pod"] == "payments-api-0"

@@ -7,6 +7,7 @@ app/.env
 app/.adk/
 .adk/
 .google-agents-cli/
+.agents-cli-scripts/
 artifacts/
 .DS_Store
 dist/
