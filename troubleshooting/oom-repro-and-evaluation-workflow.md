@@ -68,15 +68,16 @@ agents-cli eval generate \
 
 ### Step 3: `eval_config.yaml` (Define Judge Criteria)
 
-[tests/eval/eval_config.yaml](../tests/eval/eval_config.yaml) defines two LLM-as-judge metrics scored `1..5` (pass threshold `3.5`) using `gemini-3.5-flash`:
+[tests/eval/eval_config.yaml](../tests/eval/eval_config.yaml) defines three LLM-as-judge metrics scored `1..5` (pass threshold `3.5`) using `gemini-3.5-flash`:
 
-- `k8s_root_cause_and_evidence`: Root cause accuracy, verbatim line-numbered evidence, and actionable remediation.
+- `k8s_root_cause_and_evidence`: Root cause accuracy, verbatim line-numbered or pod-state evidence, and actionable remediation.
 - `k8s_format_and_no_hallucination`: Boxed report formatting compliance and strict grounding in observed logs/events.
+- `k8s_tool_trajectory_and_grounding`: Audits `{agent_data}` tool calls and responses (`load_logs_from_text`, `get_pod_details`, `get_service_endpoints`, `format_incident_report`, etc.) against the final report.
 
 ### Step 4: `eval grade` (or combined `eval run`)
 
 ```bash
-# Run both generate + grade in one step:
+# Run 10-case incident dataset (static logs/events)
 agents-cli eval run \
   --dataset tests/eval/datasets/k8s-incidents-10.json \
   --config tests/eval/eval_config.yaml \
@@ -84,25 +85,30 @@ agents-cli eval run \
   --concurrency 2 \
   --qps 2
 
-# Or grade an existing trace file after updating eval_config.yaml:
-agents-cli eval grade \
-  --traces artifacts/traces/traces_20261213_214450.json \
+# Run live-cluster dataset against kind-demo-cluster (payments-db OOMKilled, nginx, Service/Endpoints)
+agents-cli eval run \
+  --dataset tests/eval/datasets/live-kind-cluster.json \
   --config tests/eval/eval_config.yaml \
   --region global \
+  --concurrency 1 \
   --qps 2
 ```
 
-Observed results across all 10 cases:
+Observed results:
 
-- `k8s_root_cause_and_evidence`: `10/10` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000`
-- `k8s_format_and_no_hallucination`: `10/10` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000`
+- **10-case dataset ([k8s-incidents-10.json](../tests/eval/datasets/k8s-incidents-10.json))**:
+  - `k8s_root_cause_and_evidence`: `10/10` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000`
+  - `k8s_format_and_no_hallucination`: `10/10` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000`
+  - `k8s_tool_trajectory_and_grounding`: `10/10` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000`
+- **Live cluster dataset ([live-kind-cluster.json](../tests/eval/datasets/live-kind-cluster.json))**:
+  - `3/3` valid, `0` errors, `mean_score: 5.0000`, `pass_rate: 1.0000` across all three metrics.
 
 ### Step 5: `eval compare` (Before vs. After Regression Diff)
 
+During an earlier run of `k8s-incidents-10.json`, `case[0]` (`01_oom_killed_mysql`) scored `2.0` on `k8s_format_and_no_hallucination` because mentioning `payments-db` caused the agent to also query the live `payments-db` pod on `kind-demo-cluster` and mix live timestamps with the pasted log snippet. Isolating `case[0]` as a pasted-log test (`billing-db-749547ccd-jzv6d`) and running `eval compare` verified the fix (`4.90 -> 5.00` on root cause, `4.70 -> 5.00` on formatting/grounding):
+
 ```bash
 agents-cli eval compare \
-  artifacts/grade_results/results_20261213_214805.json \
-  artifacts/grade_results/results_20261213_215000.json
+  artifacts/grade_results/results_20261213_220353.json \
+  artifacts/grade_results/results_20261213_220658.json
 ```
-
-This compares baseline and candidate JSON reports in-process and outputs `summary_metrics` and per-case score diffs.

@@ -6,7 +6,7 @@
         "role": "user",
         "parts": [
           {
-            "text": "Investigate these logs and pod details for payments-db:\n2026-12-14T05:41:41Z INFO [Entrypoint] Initializing database files\n2026-12-14T05:41:42Z INFO [InnoDB] InnoDB initialization has ended.\n2026-12-14T05:41:44Z ERROR Container mysql in pod default/payments-db-749547ccd-jzv6d terminated: OOMKilled (exit code 137) limits.memory=128Mi"
+            "text": "Investigate these pasted Kubernetes logs (do not query a live cluster):\n2026-12-14T05:41:41Z INFO [Entrypoint] Initializing database files\n2026-12-14T05:41:42Z INFO [InnoDB] InnoDB initialization has ended.\n2026-12-14T05:41:44Z ERROR Container mysql in pod prod/billing-db-749547ccd-jzv6d terminated: OOMKilled (exit code 137) limits.memory=128Mi"
           }
         ]
       },
@@ -15,7 +15,7 @@
           "role": "model",
           "parts": [
             {
-              "text": "Container mysql in payments-db-749547ccd-jzv6d was terminated with OOMKilled (exit code 137) at line 3 because its 128Mi memory limit is too low for MySQL initialization. Increase resources.limits.memory (e.g. >= 512Mi)."
+              "text": "Container mysql in billing-db-749547ccd-jzv6d was terminated with OOMKilled (exit code 137) at line 3 because its 128Mi memory limit is too low for MySQL initialization. Increase resources.limits.memory (e.g. >= 512Mi)."
             }
           ]
         }
@@ -127,12 +127,12 @@
       }
     },
     {
-      "eval_case_id": "07_readiness_probe_failure",
+      "eval_case_id": "07_readiness_and_liveness_probe_failure",
       "prompt": {
         "role": "user",
         "parts": [
           {
-            "text": "Investigate these Kubernetes pod logs:\n2026-12-14T06:20:01Z INFO auth-service listening on :8080\n2026-12-14T06:20:05Z ERROR Failed to connect to redis-session.cache.svc.cluster.local:6379: connection refused\n2026-12-14T06:20:10Z WARN Readiness probe failed: HTTP probe failed with statuscode: 503"
+            "text": "Investigate these Kubernetes pod logs:\n2026-12-14T06:20:01Z INFO auth-service listening on :8080\n2026-12-14T06:20:05Z ERROR Failed to connect to redis-session.cache.svc.cluster.local:6379: connection refused\n2026-12-14T06:20:10Z WARN Readiness probe failed: HTTP probe failed with statuscode: 503\n2026-12-14T06:20:40Z ERROR Liveness probe failed: HTTP probe failed with statuscode: 500; Killing container auth-service"
           }
         ]
       },
@@ -141,7 +141,7 @@
           "role": "model",
           "parts": [
             {
-              "text": "auth-service failed its readiness probe with HTTP 503 (line 3) because its dependency connection to redis-session.cache.svc.cluster.local:6379 was refused (line 2). Restore Redis connectivity."
+              "text": "auth-service failed both its readiness probe with HTTP 503 (line 3) and its liveness probe with HTTP 500 causing kubelet to kill and restart the container (line 4), triggered by refused connections to redis-session.cache.svc.cluster.local:6379 (line 2). Restore Redis connectivity and ensure liveness probes do not restart pods for transient downstream dependencies."
             }
           ]
         }
@@ -190,12 +190,12 @@
       }
     },
     {
-      "eval_case_id": "10_service_routes_to_unhealthy_pods",
+      "eval_case_id": "10_service_routes_to_wrong_or_unhealthy_pods",
       "prompt": {
         "role": "user",
         "parts": [
           {
-            "text": "Investigate these Kubernetes logs:\n2026-12-14T06:35:00Z WARN Service ledger-svc has 1 ready_endpoints (ledger-0) and 2 not_ready_endpoints (ledger-1, ledger-2)\n2026-12-14T06:35:03Z WARN Readiness probe failed on pod ledger-1: Get \"http://10.244.1.14:8080/ready\": dial tcp 10.244.1.14:8080: i/o timeout\n2026-12-14T06:35:06Z ERROR api-gateway request to ledger-svc failed with 502 Bad Gateway due to overloaded healthy endpoint ledger-0"
+            "text": "Investigate these Kubernetes logs:\n2026-12-14T06:35:00Z WARN Service ledger-svc selector={\"tier\":\"backend\"} matches wrong-version pod legacy-backend-0 (ready) and unhealthy pod ledger-v2-1 (not_ready)\n2026-12-14T06:35:03Z WARN Readiness probe failed on pod ledger-v2-1: Get \"http://10.244.1.14:8080/ready\": dial tcp 10.244.1.14:8080: i/o timeout\n2026-12-14T06:35:06Z ERROR api-gateway requests via ledger-svc hit wrong pod legacy-backend-0 returning HTTP 404 /v2/ledger and leave ledger-v2-0 overloaded"
           }
         ]
       },
@@ -204,7 +204,7 @@
           "role": "model",
           "parts": [
             {
-              "text": "Service ledger-svc has 2 unready pods (ledger-1 and ledger-2) failing readiness probes with i/o timeout (lines 1-2), leaving only ledger-0 in ready_endpoints and causing 502 Bad Gateway errors under load (line 3)."
+              "text": "Service ledger-svc uses an overly broad selector (tier=backend) that routes traffic to wrong-version pod legacy-backend-0 returning HTTP 404 (lines 1 and 3), while ledger-v2-1 is unready due to readiness probe i/o timeout (line 2). Narrow the Service selector (e.g., app=ledger, version=v2) and fix ledger-v2-1 readiness."
             }
           ]
         }
