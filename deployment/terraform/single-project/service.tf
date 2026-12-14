@@ -91,9 +91,22 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       env {
+        name  = "ALLOWED_CIDRS"
+        value = var.allowed_cidrs
+      }
+
+      env {
         name  = "OTEL_INSTRUMENTATION_GENAI_UPLOAD_BASE_PATH"
         value = "gs://${google_storage_bucket.logs_data_bucket.name}/completions"
       }
+    }
+
+    vpc_access {
+      network_interfaces {
+        network    = google_compute_network.prod_vpc.name
+        subnetwork = google_compute_subnetwork.egress_subnet.name
+      }
+      egress = "ALL_TRAFFIC"
     }
 
     service_account = google_service_account.app_sa.email
@@ -125,5 +138,6 @@ resource "google_cloud_run_v2_service" "app" {
   # Make dependencies conditional to avoid errors.
   depends_on = [
     resource.google_project_service.services,
+    resource.google_compute_router_nat.cloud_nat,
   ]
 }

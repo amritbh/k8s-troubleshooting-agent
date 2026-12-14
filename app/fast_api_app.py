@@ -24,6 +24,7 @@ from google.adk.runners import Runner
 
 from app.app_utils import services
 from app.app_utils.a2a import attach_a2a_routes
+from app.app_utils.network import AllowedCidrsMiddleware
 
 load_dotenv()
 allow_origins = (
@@ -73,6 +74,7 @@ app: FastAPI = get_fast_api_app(
 )
 app.title = "k8s-investigator"
 app.description = "API for interacting with the Agent k8s-investigator"
+app.add_middleware(AllowedCidrsMiddleware)
 
 
 # Main execution
