@@ -37,7 +37,7 @@ def test_kubectl_missing_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
         raise subprocess.TimeoutExpired(cmd="kubectl", timeout=15)
 
     monkeypatch.setattr(subprocess, "run", raise_timeout)
-    res_timeout = k8s_tools.get_node_conditions()
+    res_timeout = k8s_tools.get_nodes_info()
     assert "timed out" in res_timeout["error"]
 
 
@@ -126,8 +126,10 @@ def test_get_cluster_pods_details_events_nodes_and_logs(
             return SimpleNamespace(returncode=0, stdout=json.dumps(pod_detail_payload), stderr="")
         if "events" in cmd:
             return SimpleNamespace(returncode=0, stdout=json.dumps(events_payload), stderr="")
-        if "nodes" in cmd:
+        if "nodes" in cmd and "get" in cmd:
             return SimpleNamespace(returncode=0, stdout=json.dumps(nodes_payload), stderr="")
+        if "top" in cmd:
+            return SimpleNamespace(returncode=1, stdout="", stderr="Metrics API not available")
         if "logs" in cmd:
             return SimpleNamespace(
                 returncode=0,
@@ -150,7 +152,7 @@ def test_get_cluster_pods_details_events_nodes_and_logs(
     assert events["event_count"] == 1
     assert events["events"][0]["object"] == "Pod/api-0"
 
-    nodes = k8s_tools.get_node_conditions(context="prod-ctx")
+    nodes = k8s_tools.get_nodes_info(context="prod-ctx")
     assert nodes["nodes"][0]["name"] == "worker-1"
 
     ok, raw_logs = k8s_tools.fetch_raw_pod_logs("api-0", namespace="prod", previous=True, context="prod-ctx")
@@ -327,3 +329,93 @@ def test_get_service_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
     svc = res["services"][0]
     assert svc["has_ready_endpoints"] is False
     assert svc["not_ready_endpoints"][0]["pod"] == "payments-api-0"
+
+
+def test_get_nodes_info_with_and_without_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nodes_payload = {
+        "items": [
+            {
+                "metadata": {
+                    "name": "worker-1",
+                    "labels": {
+                        "kubernetes.io/hostname": "worker-1",
+                        "node-role.kubernetes.io/worker": "",
+                        "topology.kubernetes.io/zone": "us-central1-a",
+                    },
+                },
+                "spec": {
+                    "unschedulable": True,
+                    "taints": [
+                        {
+                            "key": "node.kubernetes.io/memory-pressure",
+                            "effect": "NoSchedule",
+                        }
+                    ],
+                },
+                "status": {
+                    "capacity": {"cpu": "4", "memory": "16Gi"},
+                    "allocatable": {"cpu": "3900m", "memory": "15Gi"},
+                    "addresses": [{"type": "InternalIP", "address": "10.0.0.12"}],
+                    "nodeInfo": {
+                        "kubeletVersion": "v1.31.1",
+                        "containerRuntimeVersion": "containerd://1.7.18",
+                        "osImage": "Ubuntu 24.04 LTS",
+                        "kernelVersion": "6.8.0",
+                        "architecture": "amd64",
+                    },
+                    "conditions": [
+                        {"type": "Ready", "status": "False", "reason": "KubeletNotReady", "message": "PLEG unhealthy"},
+                        {"type": "MemoryPressure", "status": "True", "reason": "KubeletHasMemoryPressure", "message": "low memory"},
+                        {"type": "DiskPressure", "status": "False", "reason": "KubeletHasNoDiskPressure", "message": "ok"},
+                    ],
+                },
+            }
+        ]
+    }
+
+    def fake_run_with_metrics(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        if "nodes" in cmd and "get" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(nodes_payload), stderr="")
+        if "top" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="worker-1   2450m   62%   14200Mi   91%\n",
+                stderr="",
+            )
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run_with_metrics)
+    res = k8s_tools.get_nodes_info(context="prod-ctx")
+    assert res["node_count"] == 1
+    assert res["metrics_available"] is True
+    node = res["nodes"][0]
+    assert node["name"] == "worker-1"
+    assert node["roles"] == ["worker"]
+    assert node["ready"] is False
+    assert node["unschedulable"] is True
+    assert node["pressure_conditions"] == ["NotReady", "MemoryPressure"]
+    assert node["taints"][0]["key"] == "node.kubernetes.io/memory-pressure"
+    assert node["capacity"]["memory"] == "16Gi"
+    assert node["node_info"]["kubelet_version"] == "v1.31.1"
+    assert node["usage"] == {
+        "cpu_cores": "2450m",
+        "cpu_percent": "62%",
+        "memory": "14200Mi",
+        "memory_percent": "91%",
+    }
+
+    def fake_run_no_metrics(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        if "node" in cmd and "get" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(nodes_payload["items"][0]), stderr="")
+        if "top" in cmd:
+            return SimpleNamespace(returncode=1, stdout="", stderr="error: Metrics API not available")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", fake_run_no_metrics)
+    single = k8s_tools.get_nodes_info(node_name="worker-1")
+    assert single["node_count"] == 1
+    assert single["metrics_available"] is False
+    assert "Metrics API not available" in single["metrics_note"]
+    assert single["nodes"][0]["usage"] is None

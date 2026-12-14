@@ -20,7 +20,7 @@ from k8s_investigator.k8s_tools import (
     get_cluster_pods,
     get_deployment_history,
     get_k8s_events,
-    get_node_conditions,
+    get_nodes_info,
     get_pod_details,
     get_service_endpoints,
     list_k8s_contexts,
@@ -40,7 +40,7 @@ Log & live Kubernetes cluster workflow:
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user provided a log file or pasted logs and did NOT ask to inspect a live cluster, analyze those logs directly and do not call `list_k8s_contexts` or probe kubeconfig contexts.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
-  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, `get_service_endpoints` (for service selector and ready vs not-ready endpoints checks), and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
+  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_nodes_info` (for node readiness, pressure conditions, capacity/allocatable, taints, cordoned/unschedulable state, labels, kubelet/runtime info, and live `kubectl top` usage), `get_service_endpoints` (for service selector and ready vs not-ready endpoints checks), and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
   - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
 - Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
 - After completing your investigation, call `format_incident_report` to build the structured terminal report box, and output the returned `formatted_report` text verbatim (do not wrap it in markdown code fences or alter the box borders) unless the user explicitly asks for another format.
@@ -206,7 +206,7 @@ def _record_tool_signal(
         "get_pod_details": "pod_details",
         "get_k8s_events": "k8s_events",
         "get_deployment_history": "deployment_history",
-        "get_node_conditions": "node_conditions",
+        "get_nodes_info": "node_info",
         "get_service_endpoints": "service_endpoints",
     }
     if tool_name in source_map and "error" not in tool_response:
@@ -223,7 +223,7 @@ def _record_tool_signal(
 
     if tool_name == "detect_k8s_patterns" and tool_response.get("patterns_detected", 0) > 0:
         signals["known_signature"] = True
-    elif tool_name in {"get_cluster_pods", "get_pod_details", "get_k8s_events"}:
+    elif tool_name in {"get_cluster_pods", "get_pod_details", "get_k8s_events", "get_nodes_info"}:
         if has_known_k8s_signature(json.dumps(tool_response)):
             signals["known_signature"] = True
 
@@ -310,7 +310,7 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
             get_pod_details,
             get_deployment_history,
             get_k8s_events,
-            get_node_conditions,
+            get_nodes_info,
             get_service_endpoints,
             summarize_logs,
             detect_k8s_patterns,
