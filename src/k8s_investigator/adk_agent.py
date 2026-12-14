@@ -38,6 +38,7 @@ ADK_INSTRUCTION = (
 Log & live Kubernetes cluster workflow:
 - If the user provides a log file or directory path, call `load_logs_from_path` first.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
+- If the user provided a log file or pasted logs and did NOT ask to inspect a live cluster, analyze those logs directly and do not call `list_k8s_contexts` or probe kubeconfig contexts.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
   - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, `get_service_endpoints` (for service selector and ready vs not-ready endpoints checks), and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
   - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.

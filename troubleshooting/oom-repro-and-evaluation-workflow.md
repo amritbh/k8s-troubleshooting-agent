@@ -56,7 +56,31 @@ agents-cli eval dataset synthesize \
   -o tests/eval/datasets/synthesized-sample.json
 ```
 
-Note on Vertex AI model availability: `agents-cli eval dataset synthesize` calls Gemini Platform scenario generation (`gemini-3.5-flash`), then invokes ADK's `LlmBackedUserSimulator`, which currently defaults internally to `gemini-2.5-flash`. On GCP projects where `gemini-2.5-flash` is not enabled (`404 NOT_FOUND`), scenario generation succeeds while multi-turn simulation emits empty turns. For deterministic CI regression testing, we maintain the 10-case dataset in [tests/eval/datasets/k8s-incidents-10.json](../tests/eval/datasets/k8s-incidents-10.json) covering all 10 incident classes (`OOMKilled`, CPU throttling, container crash, `CrashLoopBackOff`, node memory pressure, node not ready, readiness probe failure, incorrect resource requests/limits, service with no endpoints, and service routing to unhealthy pods).
+Note on Vertex AI model availability: `agents-cli eval dataset synthesize` calls Gemini Platform scenario generation (`gemini-3.5-flash`), then invokes ADK's `LlmBackedUserSimulator`, whose config currently defaults internally to `gemini-2.5-flash` without forwarding `--model`. On GCP projects where `gemini-2.5-flash` is not enabled (`404 NOT_FOUND`), scenario generation succeeds while multi-turn simulation emits empty turns. To generate full multi-turn synthesized traces (`user_scenario`, `agent_data.turns`, `responses`) on this project, use the local wrapper [scripts/synthesize_eval.py](../scripts/synthesize_eval.py), which passes `LlmBackedUserSimulatorConfig(model="gemini-3.5-flash")`:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+uv run python scripts/synthesize_eval.py \
+  -n 2 \
+  --max-turns 2 \
+  --model gemini-3.5-flash \
+  --instruction "Synthesize 2 Kubernetes incident troubleshooting scenarios where the user pastes realistic pod logs (OOMKilled and Node MemoryPressure eviction) directly in the prompt and expects the boxed terminal incident report." \
+  -o artifacts/traces/synthesized-2-cases.json
+```
+
+Because synthesized traces do not include a ground-truth `reference` answer, grade them with the two reference-free metrics from `eval_config.yaml`:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+agents-cli eval grade \
+  --traces artifacts/traces/synthesized-2-cases.json \
+  --config tests/eval/eval_config.yaml \
+  --metrics k8s_format_and_no_hallucination,k8s_tool_trajectory_and_grounding \
+  --region global \
+  --qps 2
+```
+
+For deterministic CI regression testing with golden `reference` answers, we maintain the 10-case dataset in [tests/eval/datasets/k8s-incidents-10.json](../tests/eval/datasets/k8s-incidents-10.json) covering all 10 incident classes (`OOMKilled`, CPU throttling, container crash, `CrashLoopBackOff`, node memory pressure, node not ready, readiness probe failure, incorrect resource requests/limits, service with no endpoints, and service routing to unhealthy pods).
 
 ### Step 2: `eval generate` (Run Agent Inference)
 
