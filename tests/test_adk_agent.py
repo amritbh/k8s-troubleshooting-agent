@@ -8,6 +8,7 @@ from typing import Any
 
 from app.agent import root_agent
 from k8s_investigator.adk_agent import (
+    _record_tool_signal,
     detect_k8s_patterns,
     extract_timeline,
     fetch_pod_logs,
@@ -106,22 +107,49 @@ def test_adk_fetch_pod_logs_indexes_into_session(monkeypatch: Any) -> None:
 
 
 def test_adk_format_incident_report() -> None:
+    ctx = _make_tool_context()
+    _record_tool_signal(
+        SimpleNamespace(name="get_cluster_pods"),
+        {},
+        ctx,
+        {"pod_count": 1, "pods": [{"waiting_reasons": ["ImagePullBackOff"]}]},
+    )
+    _record_tool_signal(
+        SimpleNamespace(name="get_pod_details"),
+        {},
+        ctx,
+        {"name": "nginx-abc", "containers": [{"image": "nginxabc:123"}]},
+    )
+    _record_tool_signal(
+        SimpleNamespace(name="get_k8s_events"),
+        {},
+        ctx,
+        {"event_count": 3, "events": [{"reason": "Failed", "message": "ErrImagePull"}]},
+    )
+
     res = format_incident_report(
         incident_title="Container Image Pull Failure With A Very Long Incident Title That Must Wrap Cleanly",
         status_code="INCIDENT_IMAGE_PULL",
         severity="high",
-        confidence_percent=98,
+        confidence_percent=100,  # Should be overridden by deterministic scoring
         summary="Pod nginx failed to start because kubelet cannot pull nginxabc:123.",
         detected_condition="ImagePullBackOff / ErrImagePull",
         root_cause_headline="Non-Existent Repository or Missing Registry Credentials",
         root_cause_body="Kubelet failed to resolve docker.io/library/nginxabc:123.",
         possible_causes=["Typo in image name or tag", "Missing imagePullSecrets"],
         diagnostic_signature="K8S_IMAGE_PULL_VERY_LONG_DIAGNOSTIC_SIGNATURE_STRING_FOR_WRAP_VERIFICATION_CHECK",
-        evidence=["Pod/nginx-abc: ErrImagePull (pull access denied)"],
+        evidence=[
+            "Pod/nginx-abc: ErrImagePull (pull access denied)",
+            "Event: Failed to pull image nginxabc:123",
+            "Deployment revision 1 uses nginxabc:123",
+        ],
         timeline=["04:08:37Z ErrImagePull", "04:09:29Z ImagePullBackOff"],
         next_steps=["kubectl set image deployment/nginx nginxabc=nginx:alpine"],
+        tool_context=ctx,
     )
     box = res["formatted_report"]
+    assert res["confidence_percent"] == 98
+    assert "known_signature=+25" in res["confidence_breakdown"]
     assert "🔍 KUBERNETES INCIDENT INVESTIGATION" in box
     assert "STATUS      🔴 INCIDENT_IMAGE_PULL" in box
     assert "CONFIDENCE  🟢 98%" in box

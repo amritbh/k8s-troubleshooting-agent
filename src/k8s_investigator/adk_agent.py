@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -9,6 +10,11 @@ from google.adk.agents import LlmAgent
 from google.adk.tools import ToolContext
 
 from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
+from k8s_investigator.confidence import (
+    ConfidenceSignals,
+    compute_confidence_score,
+    has_known_k8s_signature,
+)
 from k8s_investigator.k8s_tools import (
     fetch_raw_pod_logs,
     get_cluster_pods,
@@ -22,6 +28,7 @@ from k8s_investigator.log_tools import LogStore
 from k8s_investigator.models import format_incident_box
 
 _STATE_KEY = "k8s_log_records"
+_SIGNALS_KEY = "k8s_signals"
 
 ADK_INSTRUCTION = (
     SYSTEM_PROMPT
@@ -173,11 +180,59 @@ def extract_timeline(
     )
 
 
+def _record_tool_signal(
+    tool: Any,
+    args: dict[str, Any],
+    tool_context: ToolContext,
+    tool_response: dict[str, Any],
+) -> None:
+    """Record deterministic evidence signals observed across ADK tool invocations."""
+    tool_name = getattr(tool, "name", "") or ""
+    if not isinstance(tool_response, dict) or tool_name == "format_incident_report":
+        return None
+    if "error" in tool_response and tool_name != "fetch_pod_logs":
+        return None
+
+    signals = dict(tool_context.state.get(_SIGNALS_KEY) or {})
+    sources = set(signals.get("sources") or [])
+
+    source_map = {
+        "load_logs_from_path": "logs",
+        "load_logs_from_text": "logs",
+        "fetch_pod_logs": "logs",
+        "get_cluster_pods": "k8s_pods",
+        "get_pod_details": "pod_details",
+        "get_k8s_events": "k8s_events",
+        "get_deployment_history": "deployment_history",
+        "get_node_conditions": "node_conditions",
+    }
+    if tool_name in source_map and "error" not in tool_response:
+        sources.add(source_map[tool_name])
+
+    if tool_name in {"get_log_window", "search_logs", "get_pod_details", "get_deployment_history"}:
+        if "error" not in tool_response:
+            signals["context_inspected"] = True
+
+    if tool_name in {"load_logs_from_path", "load_logs_from_text", "fetch_pod_logs", "summarize_logs"}:
+        total = tool_response.get("total_lines")
+        if isinstance(total, int) and total > 0:
+            signals["log_lines"] = total
+
+    if tool_name == "detect_k8s_patterns" and tool_response.get("patterns_detected", 0) > 0:
+        signals["known_signature"] = True
+    elif tool_name in {"get_cluster_pods", "get_pod_details", "get_k8s_events"}:
+        if has_known_k8s_signature(json.dumps(tool_response)):
+            signals["known_signature"] = True
+
+    signals["sources"] = sorted(sources)
+    tool_context.state[_SIGNALS_KEY] = signals
+    return None
+
+
 def format_incident_report(
     incident_title: str,
     status_code: str,
     severity: str,
-    confidence_percent: int,
     summary: str,
     detected_condition: str,
     root_cause_headline: str,
@@ -187,13 +242,38 @@ def format_incident_report(
     evidence: list[str],
     timeline: list[str],
     next_steps: list[str],
-) -> dict[str, str]:
-    """Format the final Kubernetes incident report into a clean Unicode-bordered terminal card."""
+    tool_context: ToolContext | None = None,
+    confidence_percent: int | None = None,
+) -> dict[str, Any]:
+    """Format the final Kubernetes incident report with a deterministic evidence-weighted confidence score."""
+    del confidence_percent  # Always computed deterministically from observed evidence.
+    signals_dict = (tool_context.state.get(_SIGNALS_KEY) or {}) if tool_context is not None else {}
+    sources = list(signals_dict.get("sources") or [])
+    known_sig = bool(signals_dict.get("known_signature")) or has_known_k8s_signature(
+        f"{detected_condition} {diagnostic_signature} {root_cause_headline} {' '.join(evidence)}"
+    )
+    has_finding = status_code.upper() not in {"NO_INCIDENT_DETECTED", "HEALTHY", "OK"}
+    no_incident_verified = (not has_finding) and (
+        bool(signals_dict.get("log_lines", 0) > 0) or len(sources) >= 1
+    )
+
+    computed_score, breakdown = compute_confidence_score(
+        ConfidenceSignals(
+            has_finding=has_finding,
+            known_signature_match=known_sig,
+            evidence_count=len(evidence),
+            timeline_count=len(timeline),
+            corroborated_sources=len(sources),
+            context_inspected=bool(signals_dict.get("context_inspected")) or bool(evidence),
+            no_incident_verified=no_incident_verified,
+        )
+    )
+
     formatted = format_incident_box(
         incident_title=incident_title,
         status_code=status_code,
         severity=severity,
-        confidence_percent=confidence_percent,
+        confidence_percent=computed_score,
         summary_lines=[summary, "", "Detected condition:", f"  {detected_condition}"],
         root_cause_headline=root_cause_headline,
         root_cause_body=root_cause_body,
@@ -203,7 +283,11 @@ def format_incident_report(
         timeline_lines=timeline,
         next_steps=next_steps,
     )
-    return {"formatted_report": formatted}
+    return {
+        "formatted_report": formatted,
+        "confidence_percent": computed_score,
+        "confidence_breakdown": breakdown,
+    }
 
 
 def create_adk_agent(model: str | None = None) -> LlmAgent:
@@ -213,6 +297,7 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
         model=model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL,
         description="Investigates Kubernetes logs and live cluster state to produce root-cause analysis backed by verbatim evidence.",
         instruction=ADK_INSTRUCTION,
+        after_tool_callback=_record_tool_signal,
         tools=[
             load_logs_from_path,
             load_logs_from_text,

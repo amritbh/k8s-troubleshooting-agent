@@ -7,6 +7,12 @@ import unicodedata
 from typing import Any, Literal
 from pydantic import BaseModel, Field
 
+from k8s_investigator.confidence import (
+    ConfidenceSignals,
+    compute_confidence_score,
+    has_known_k8s_signature,
+)
+
 Severity = Literal["critical", "high", "medium", "low"]
 Confidence = Literal["high", "medium", "low"]
 
@@ -104,6 +110,7 @@ class InvestigationReport(StructuredSynthesis):
     model: str | None = None
     query: str = "Investigate the Kubernetes logs and identify root causes with supporting evidence."
     log_summary: dict[str, Any] = Field(default_factory=dict)
+    confidence_breakdown: str | None = None
     investigation_steps: list[InvestigationStep] = Field(default_factory=list)
 
 
@@ -409,10 +416,23 @@ def render_box(report: InvestigationReport, width: int = 82) -> str:
         if top_finding is not None
         else ("NO_INCIDENT_DETECTED", "K8S_NO_INCIDENT")
     )
-    default_conf = (
-        _CONFIDENCE_PCT_MAP.get(top_finding.confidence, 85)
-        if top_finding is not None
-        else 90
+    default_conf, _ = compute_confidence_score(
+        ConfidenceSignals(
+            has_finding=bool(report.findings),
+            known_signature_match=any(
+                f.category != "general_errors"
+                or has_known_k8s_signature(f"{f.title} {f.root_cause}")
+                for f in report.findings
+            ),
+            evidence_count=sum(len(f.evidence) for f in report.findings),
+            timeline_count=len(report.timeline),
+            corroborated_sources=max(
+                len(report.log_summary.get("sources") or []),
+                min(2, len(report.findings)),
+            ),
+            context_inspected=bool(report.investigation_steps),
+            no_incident_verified=bool(report.log_summary.get("total_lines", 0) > 0),
+        )
     )
 
     incident_title = report.incident_title or (
