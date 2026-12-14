@@ -11,6 +11,12 @@ dependencies = [
     "python-dotenv>=1.0.0",
 ]
 
+[project.optional-dependencies]
+eval = [
+    "google-adk[eval]>=2.0.0",
+    "google-cloud-aiplatform[evaluation]>=2.0.0",
+]
+
 [project.scripts]
 k8s-investigate = "k8s_investigator.cli:main"
 

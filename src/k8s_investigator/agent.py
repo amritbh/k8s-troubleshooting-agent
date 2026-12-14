@@ -475,10 +475,12 @@ class K8sInvestigationAgent:
 
                 self._record_step(steps, fn_name, fn_args, result)
                 response_parts.append(
-                    types.Part.from_function_response(
-                        name=fn_name,
-                        response=result,
-                        id=getattr(fc, "id", None),
+                    types.Part(
+                        function_response=types.FunctionResponse(
+                            name=fn_name,
+                            response=result,
+                            id=getattr(fc, "id", None),
+                        )
                     )
                 )
 

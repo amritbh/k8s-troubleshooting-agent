@@ -1,8 +1,12 @@
 metrics_to_run:
   - k8s_root_cause_and_evidence
+  - k8s_format_and_no_hallucination
+  - k8s_tool_trajectory_and_grounding
 
 thresholds:
   k8s_root_cause_and_evidence: 3.5
+  k8s_format_and_no_hallucination: 3.5
+  k8s_tool_trajectory_and_grounding: 3.5
 
 custom_metrics:
   - name: k8s_root_cause_and_evidence
@@ -21,8 +25,50 @@ custom_metrics:
 
       Score the Agent Response from 1 to 5 on:
       - Root cause accuracy compared to the Reference Answer
-      - Verbatim supporting evidence (exact line numbers, log excerpts, timestamps)
+      - Verbatim supporting evidence (exact line numbers, log excerpts, timestamps, or pod state)
       - Actionability of remediation steps
+
+      Return a JSON object with fields:
+      - "score": integer 1 to 5
+      - "explanation": concise justification
+
+  - name: k8s_format_and_no_hallucination
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    prompt_template: |
+      You are an expert Kubernetes SRE grading formatting compliance and grounding.
+
+      User Prompt:
+      {prompt}
+
+      Agent Response:
+      {response}
+
+      Score the Agent Response from 1 to 5 on:
+      - Follows the boxed terminal incident format (KUBERNETES INCIDENT INVESTIGATION, INCIDENT, STATUS, SEVERITY, CONFIDENCE, SUMMARY, ROOT CAUSE, SUPPORTING EVIDENCE, RECOMMENDED NEXT STEPS)
+      - Grounded strictly in observed logs, pod specs, or cluster events without inventing pod names, timestamps, or unverified causes
+
+      Return a JSON object with fields:
+      - "score": integer 1 to 5
+      - "explanation": concise justification
+
+  - name: k8s_tool_trajectory_and_grounding
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    prompt_template: |
+      You are an expert Kubernetes SRE auditing the agent's tool calls and evidence usage.
+
+      User Prompt:
+      {prompt}
+
+      Agent Execution Trace (tool calls and responses):
+      {agent_data}
+
+      Final Agent Response:
+      {response}
+
+      Score from 1 to 5 on:
+      - Appropriate tool selection (used load_logs_from_text/path + log inspection tools for log prompts; used get_pod_details/get_cluster_pods/get_service_endpoints/get_k8s_events/fetch_pod_logs for live cluster prompts)
+      - Called format_incident_report before answering
+      - Every factual claim in Final Agent Response matches actual tool responses in the trace
 
       Return a JSON object with fields:
       - "score": integer 1 to 5

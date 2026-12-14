@@ -1,0 +1,67 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "live_payments_db_oomkilled",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Identify the issue with deployment payments-db pods in context kind-demo-cluster namespace default."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "The mysql container in pod payments-db is in CrashLoopBackOff because it is repeatedly terminated with OOMKilled (exit code 137) under its 128Mi memory limit during MySQL 8.0 InnoDB initialization, even though the node has no MemoryPressure. Inspecting pod details reveals lastState.terminated.reason=OOMKilled (container logs alone stop after InnoDB initialization). Increase resources.limits.memory (e.g. >= 512Mi or 1Gi)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "live_nginx_imagepullbackoff",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate failing deployment nginx pods in context kind-demo-cluster namespace default, including deployment history and events."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Pod nginx is Pending in ImagePullBackOff / ErrImagePull because container nginxabc (Deployment nginx Revision 1) cannot pull nonexistent or unauthorized image nginxabc:123 from Docker Hub. Update the Deployment image to a valid tag or configure imagePullSecrets."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "live_service_endpoints_check",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Check Services and Endpoints in context kind-demo-cluster namespace default and explain why payments-db service has no ready endpoints."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Service payments-db (selector app=payments-db, port 3306) has 0 ready endpoints and 1 not-ready endpoint pointing to the payments-db pod because its mysql container is failing in CrashLoopBackOff due to OOMKilled (128Mi limit)."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

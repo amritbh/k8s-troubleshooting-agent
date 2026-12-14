@@ -1,0 +1,214 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "01_oom_killed_mysql",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these pasted Kubernetes logs (do not query a live cluster):\n2026-12-14T05:41:41Z INFO [Entrypoint] Initializing database files\n2026-12-14T05:41:42Z INFO [InnoDB] InnoDB initialization has ended.\n2026-12-14T05:41:44Z ERROR Container mysql in pod prod/billing-db-749547ccd-jzv6d terminated: OOMKilled (exit code 137) limits.memory=128Mi"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Container mysql in billing-db-749547ccd-jzv6d was terminated with OOMKilled (exit code 137) at line 3 because its 128Mi memory limit is too low for MySQL initialization. Increase resources.limits.memory (e.g. >= 512Mi)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "02_cpu_throttling",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes pod logs:\n2026-12-14T06:00:01Z INFO checkout-api started with cpu limit 100m\n2026-12-14T06:00:15Z WARN cgroup cpu.stat nr_throttled=4820 throttled_usec=9420000 p99_latency=4200ms\n2026-12-14T06:00:22Z ERROR Readiness probe failed: Get \"http://10.244.0.12:8080/healthz\": context deadline exceeded"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "The checkout-api container is severely CPU throttled under its 100m CPU limit (line 2: nr_throttled=4820, p99_latency=4200ms), causing readiness probe timeouts (line 3: context deadline exceeded). Raise CPU requests/limits or remove overly tight CPU limits."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "03_container_crash_panic",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes container logs:\n2026-12-14T06:05:00Z INFO billing-worker v1.8.0 starting\n2026-12-14T06:05:02Z FATAL: panic: runtime error: invalid memory address or nil pointer dereference\n2026-12-14T06:05:02Z ERROR goroutine 1 [running]: main.loadConfig(0x0) /app/main.go:42"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "The billing-worker container crashed due to an application panic (nil pointer dereference in main.loadConfig at /app/main.go:42, lines 2-3). Inspect configuration loading and nil checks."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "04_crash_loop_backoff",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate examples/oom_crashloop.log and identify why the pod entered CrashLoopBackOff."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "orders-api loaded 450,000 catalog items into memory (line 3), reached 480Mi/512Mi heap (line 4), and was OOMKilled with exit code 137 (lines 5-6), leading to readiness probe failures (line 7) and CrashLoopBackOff (lines 8-9)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "05_node_memory_pressure",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes node and kubelet logs:\n2026-12-14T06:10:00Z WARN Node worker-02 condition MemoryPressure=True: kubelet has insufficient memory available\n2026-12-14T06:10:04Z ERROR Pod analytics-job-9k2p1 Evicted: The node was low on resource: memory. Container worker was using 1920Mi"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Node worker-02 entered MemoryPressure=True (line 1) and kubelet evicted pod analytics-job-9k2p1 to reclaim memory (line 2). Review pod memory requests/limits and node capacity."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "06_node_not_ready",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes cluster logs:\n2026-12-14T06:15:00Z WARN Node worker-03 condition Ready=Unknown: Kubelet stopped posting node status.\n2026-12-14T06:15:40Z ERROR FailedScheduling: 0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/unreachable: }, 2 Insufficient memory."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Node worker-03 became NotReady/Ready=Unknown because kubelet stopped posting status (line 1), applying the unreachable taint and preventing pod scheduling alongside insufficient memory on the other two nodes (line 2)."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "07_readiness_and_liveness_probe_failure",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes pod logs:\n2026-12-14T06:20:01Z INFO auth-service listening on :8080\n2026-12-14T06:20:05Z ERROR Failed to connect to redis-session.cache.svc.cluster.local:6379: connection refused\n2026-12-14T06:20:10Z WARN Readiness probe failed: HTTP probe failed with statuscode: 503\n2026-12-14T06:20:40Z ERROR Liveness probe failed: HTTP probe failed with statuscode: 500; Killing container auth-service"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "auth-service failed both its readiness probe with HTTP 503 (line 3) and its liveness probe with HTTP 500 causing kubelet to kill and restart the container (line 4), triggered by refused connections to redis-session.cache.svc.cluster.local:6379 (line 2). Restore Redis connectivity and ensure liveness probes do not restart pods for transient downstream dependencies."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "08_incorrect_resource_requests_limits",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes scheduler logs:\n2026-12-14T06:25:00Z INFO Created pod ml-trainer-0 requesting cpu=32, memory=128Gi\n2026-12-14T06:25:02Z ERROR FailedScheduling: 0/4 nodes are available: 4 Insufficient cpu, 4 Insufficient memory."
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Pod ml-trainer-0 is Pending with FailedScheduling because its requested resources (cpu=32, memory=128Gi at line 1) exceed available capacity on all 4 nodes (line 2). Adjust resource requests or provision larger nodes."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "09_service_no_endpoints",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes logs:\n2026-12-14T06:30:01Z WARN Service payments-api selector={\"app\":\"payments-api-v2\"} has 0 ready_endpoints and 0 not_ready_endpoints\n2026-12-14T06:30:05Z ERROR ingress-nginx upstream connect error: dial tcp 10.96.45.12:80: connect: connection refused"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Service payments-api has zero endpoints because its selector app=payments-api-v2 matches no pods (line 1), causing connection refused errors from ingress-nginx (line 2). Align the Service selector with the Pod labels."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "10_service_routes_to_wrong_or_unhealthy_pods",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Investigate these Kubernetes logs:\n2026-12-14T06:35:00Z WARN Service ledger-svc selector={\"tier\":\"backend\"} matches wrong-version pod legacy-backend-0 (ready) and unhealthy pod ledger-v2-1 (not_ready)\n2026-12-14T06:35:03Z WARN Readiness probe failed on pod ledger-v2-1: Get \"http://10.244.1.14:8080/ready\": dial tcp 10.244.1.14:8080: i/o timeout\n2026-12-14T06:35:06Z ERROR api-gateway requests via ledger-svc hit wrong pod legacy-backend-0 returning HTTP 404 /v2/ledger and leave ledger-v2-0 overloaded"
+          }
+        ]
+      },
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Service ledger-svc uses an overly broad selector (tier=backend) that routes traffic to wrong-version pod legacy-backend-0 returning HTTP 404 (lines 1 and 3), while ledger-v2-1 is unready due to readiness probe i/o timeout (line 2). Narrow the Service selector (e.g., app=ledger, version=v2) and fix ledger-v2-1 readiness."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

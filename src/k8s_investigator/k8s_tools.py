@@ -448,3 +448,69 @@ def get_deployment_history(
         "revisions": revisions,
         "changes_from_previous": changes_from_previous,
     }
+
+
+def get_service_endpoints(
+    service_name: str = "",
+    namespace: str = "default",
+    context: str = "",
+) -> dict[str, Any]:
+    """Inspect Kubernetes Service selectors, ports, and ready vs not-ready Endpoints."""
+    ns = namespace or "default"
+    svc_args = ["get", "service", service_name, "-n", ns] if service_name else ["get", "services", "-n", ns]
+    ep_args = ["get", "endpoints", service_name, "-n", ns] if service_name else ["get", "endpoints", "-n", ns]
+
+    ok_svc, svc_data = _run_kubectl_json(svc_args, context=context)
+    if not ok_svc:
+        return svc_data
+    ok_ep, ep_data = _run_kubectl_json(ep_args, context=context)
+    if not ok_ep:
+        return ep_data
+
+    svc_items = [svc_data] if service_name else svc_data.get("items", [])
+    ep_items = [ep_data] if service_name else ep_data.get("items", [])
+    ep_by_name = {item.get("metadata", {}).get("name"): item for item in ep_items}
+
+    services: list[dict[str, Any]] = []
+    for svc in svc_items:
+        meta = svc.get("metadata", {})
+        spec = svc.get("spec", {})
+        name = meta.get("name")
+        ep_obj = ep_by_name.get(name, {})
+
+        ready_targets: list[dict[str, Any]] = []
+        not_ready_targets: list[dict[str, Any]] = []
+        for subset in ep_obj.get("subsets") or []:
+            ports = [p.get("port") for p in (subset.get("ports") or [])]
+            for addr in subset.get("addresses") or []:
+                ref = addr.get("targetRef") or {}
+                ready_targets.append(
+                    {"ip": addr.get("ip"), "pod": ref.get("name"), "ports": ports}
+                )
+            for addr in subset.get("notReadyAddresses") or []:
+                ref = addr.get("targetRef") or {}
+                not_ready_targets.append(
+                    {"ip": addr.get("ip"), "pod": ref.get("name"), "ports": ports}
+                )
+
+        services.append(
+            {
+                "name": name,
+                "namespace": meta.get("namespace"),
+                "type": spec.get("type"),
+                "selector": spec.get("selector") or {},
+                "ports": [
+                    {
+                        "name": p.get("name"),
+                        "port": p.get("port"),
+                        "target_port": p.get("targetPort"),
+                    }
+                    for p in (spec.get("ports") or [])
+                ],
+                "ready_endpoints": ready_targets,
+                "not_ready_endpoints": not_ready_targets,
+                "has_ready_endpoints": bool(ready_targets),
+            }
+        )
+
+    return {"service_count": len(services), "services": services}

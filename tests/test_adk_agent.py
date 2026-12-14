@@ -40,6 +40,7 @@ def test_adk_root_agent_has_expected_tools() -> None:
         "get_deployment_history",
         "get_k8s_events",
         "get_node_conditions",
+        "get_service_endpoints",
         "summarize_logs",
         "detect_k8s_patterns",
         "search_logs",

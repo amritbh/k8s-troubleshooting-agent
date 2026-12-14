@@ -7,9 +7,9 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 - **Pillar 1: BUILD (In Progress / Foundation Complete)**:
   - [x] `agents-cli` + ADK setup (`app/agent.py`, `agents-cli-manifest.yaml`) alongside standalone `k8s-investigate` CLI & `--offline` deterministic analyzer.
   - [x] Log ingestion & tool-guided evidence extraction (`summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, `get_log_window`).
-  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, `fetch_pod_logs`).
+  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_node_conditions`, `get_service_endpoints`, `fetch_pod_logs`).
   - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
-  - [x] Evaluation dataset (`tests/eval/datasets/basic-dataset.json`) for LLM-as-judge grading via `agents-cli eval`.
+  - [x] 10-case evaluation suite (`tests/eval/datasets/k8s-incidents-10.json`, `tests/eval/eval_config.yaml`) for LLM-as-judge grading via `agents-cli eval`.
 - **Pillar 2: DEPLOY & SCALE (Planned)**:
   - [ ] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE** (`agents-cli scaffold enhance` + `agents-cli deploy`).
   - [ ] **MCP** integration (`McpToolset`) for secure, standardized Kubernetes cluster access.
@@ -33,7 +33,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 - **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
   - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
 
-See [docs/architecture.md](docs/architecture.md) for system architecture and flow diagrams, and [troubleshooting/](troubleshooting/) for hands-on test runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md) and [boxed incident output guide](troubleshooting/boxed-incident-report-output.md)).
+See [docs/architecture.md](docs/architecture.md) for system architecture and flow diagrams, and [troubleshooting/](troubleshooting/) for hands-on test runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md), [boxed incident output guide](troubleshooting/boxed-incident-report-output.md), [confidence scoring](troubleshooting/confidence-scoring.md), and [OOMKilled repro & 5-step eval guide](troubleshooting/oom-repro-and-evaluation-workflow.md)).
 
 ## Setup
 
