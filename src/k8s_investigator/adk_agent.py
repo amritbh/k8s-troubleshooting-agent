@@ -9,6 +9,14 @@ from google.adk.agents import LlmAgent
 from google.adk.tools import ToolContext
 
 from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
+from k8s_investigator.k8s_tools import (
+    fetch_raw_pod_logs,
+    get_cluster_pods,
+    get_k8s_events,
+    get_node_conditions,
+    get_pod_details,
+    list_k8s_contexts,
+)
 from k8s_investigator.log_tools import LogStore
 
 _STATE_KEY = "k8s_log_records"
@@ -17,14 +25,17 @@ ADK_INSTRUCTION = (
     SYSTEM_PROMPT
     + """
 
-Session log loading:
-- If the user provides a file or directory path, call `load_logs_from_path` first.
+Log & live Kubernetes cluster workflow:
+- If the user provides a log file or directory path, call `load_logs_from_path` first.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
-- Once loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
+- If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
+  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, and `get_node_conditions`.
+  - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
+- Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
 - Present your final answer in Markdown with:
   1. Executive Summary
   2. Primary Root Cause
-  3. Detailed Findings & Supporting Evidence (citing `source:line_number`, timestamp, and verbatim log excerpts)
+  3. Detailed Findings & Supporting Evidence (citing `source:line_number`, timestamp, pod/event details, and verbatim log excerpts)
   4. Incident Timeline
   5. Recommended Next Steps
 """
@@ -40,7 +51,10 @@ def _get_store(tool_context: ToolContext) -> LogStore | None:
 
 def _no_logs_error() -> dict[str, Any]:
     return {
-        "error": "No logs are loaded in this session yet. Call `load_logs_from_path` or `load_logs_from_text` first."
+        "error": (
+            "No logs are loaded in this session yet. Call `load_logs_from_path`, "
+            "`load_logs_from_text`, or `fetch_pod_logs` first."
+        )
     }
 
 
@@ -61,6 +75,35 @@ def load_logs_from_text(
 ) -> dict[str, Any]:
     """Load raw Kubernetes log text into the current session and return a summary."""
     store = LogStore.from_text(log_text, source=source_name)
+    tool_context.state[_STATE_KEY] = store.to_records()
+    return store.summarize()
+
+
+def fetch_pod_logs(
+    pod_name: str,
+    tool_context: ToolContext,
+    namespace: str = "default",
+    container: str = "",
+    previous: bool = False,
+    tail_lines: int = 200,
+    context: str = "",
+) -> dict[str, Any]:
+    """Fetch live (or --previous) container logs from a Kubernetes pod and load them into the session log store."""
+    ok, output = fetch_raw_pod_logs(
+        pod_name=pod_name,
+        namespace=namespace,
+        container=container,
+        previous=previous,
+        tail_lines=tail_lines,
+        context=context,
+    )
+    if not ok:
+        return {"error": output}
+
+    ns = namespace or "default"
+    suffix = "/previous" if previous else ""
+    source = f"k8s://{ns}/{pod_name}{suffix}"
+    store = LogStore.from_text(output, source=source)
     tool_context.state[_STATE_KEY] = store.to_records()
     return store.summarize()
 
@@ -138,11 +181,17 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
     return LlmAgent(
         name="k8s_investigation_agent",
         model=model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL,
-        description="Investigates Kubernetes logs and produces root-cause analysis backed by verbatim log evidence.",
+        description="Investigates Kubernetes logs and live cluster state to produce root-cause analysis backed by verbatim evidence.",
         instruction=ADK_INSTRUCTION,
         tools=[
             load_logs_from_path,
             load_logs_from_text,
+            fetch_pod_logs,
+            list_k8s_contexts,
+            get_cluster_pods,
+            get_pod_details,
+            get_k8s_events,
+            get_node_conditions,
             summarize_logs,
             detect_k8s_patterns,
             search_logs,

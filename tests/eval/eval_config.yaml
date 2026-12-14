@@ -1,0 +1,29 @@
+metrics_to_run:
+  - k8s_root_cause_and_evidence
+
+thresholds:
+  k8s_root_cause_and_evidence: 3.5
+
+custom_metrics:
+  - name: k8s_root_cause_and_evidence
+    judge_model: projects/k8s-investigation-agent-517622/locations/global/publishers/google/models/gemini-3.5-flash
+    prompt_template: |
+      You are an expert Kubernetes SRE evaluating an investigation agent's response.
+
+      User Prompt:
+      {prompt}
+
+      Reference Answer:
+      {reference}
+
+      Agent Response:
+      {response}
+
+      Score the Agent Response from 1 to 5 on:
+      - Root cause accuracy compared to the Reference Answer
+      - Verbatim supporting evidence (exact line numbers, log excerpts, timestamps)
+      - Actionability of remediation steps
+
+      Return a JSON object with fields:
+      - "score": integer 1 to 5
+      - "explanation": concise justification

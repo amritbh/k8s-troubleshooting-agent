@@ -1,42 +1,36 @@
 # Kubernetes Troubleshooting Agent (`k8s-investigator`)
 
-A Python Kubernetes investigation agent built with **Google ADK** (`agents-cli`) and `google-genai`.
+A Python Kubernetes investigation agent evolving from local log analysis into a production-ready agent on **Google Cloud Gemini Platform** using **Google ADK** and **`agents-cli`**.
 
-## Current Status: Manual Log-Based Investigation (v0.1)
+## 4-Pillar Production Roadmap
 
-At this stage, the investigation workflow is **manual-input driven**—you supply Kubernetes logs (from files, directories, or piped `kubectl logs` / `stdin`), and the agent investigates them step by step to produce a structured root-cause analysis backed by verbatim supporting evidence and exact line numbers.
+- **Pillar 1 — BUILD (In Progress / Foundation Complete)**:
+  - [x] `agents-cli` + ADK setup (`app/agent.py`, `agents-cli-manifest.yaml`) alongside standalone `k8s-investigate` CLI & `--offline` deterministic analyzer.
+  - [x] Log ingestion & tool-guided evidence extraction (`summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, `get_log_window`).
+  - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, `fetch_pod_logs`).
+  - [x] Evaluation dataset (`tests/eval/datasets/basic-dataset.json`) for LLM-as-judge grading via `agents-cli eval`.
+- **Pillar 2 — DEPLOY & SCALE (Planned)**:
+  - [ ] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE** (`agents-cli scaffold enhance` + `agents-cli deploy`).
+  - [ ] **MCP** integration (`McpToolset`) for secure, standardized Kubernetes cluster access.
+  - [ ] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory.
+- **Pillar 3 — GOVERN (Planned)**:
+  - [ ] **SPIFFE Agent Identity** (`--agent-identity` — zero-trust workload identity without static keys).
+  - [ ] **Agent Gateway** (`--agent-gateway-egress` / `--agent-gateway-ingress`) with explicit approved/denied tool policies.
+- **Pillar 4 — OPTIMIZE (Planned)**:
+  - [ ] Observability with **Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring** (`--otel-to-cloud`) plus BigQuery Agent Analytics (`--bq-analytics`).
+  - [ ] Governance documentation and cost optimization using token & duration budgets.
 
-### What Has Been Implemented So Far
+## Current Capabilities (Pillar 1: BUILD)
 
 - **Log Ingestion & Indexing (`src/k8s_investigator/log_tools.py`)**:
   - Parses plain-text, `[pod/container]`-prefixed, `klog`, and JSON-structured logs from files, directories, or `stdin`.
   - Indexes every line with 1-based line numbers, source file paths, timestamps, log levels, pods, and containers.
-- **Tool-Driven Investigation Loop (`src/k8s_investigator/agent.py` & `src/k8s_investigator/adk_agent.py`)**:
-  - Instead of stuffing full logs into a single prompt, the agent inspects logs incrementally via tools:
-    - `summarize_logs`: Line counts, sources, time span, log-level breakdown, pods, and containers.
-    - `detect_k8s_patterns`: Matches common Kubernetes & runtime signatures (`OOMKilled`, `CrashLoopBackOff`, `ImagePullBackOff`, `CreateContainerConfigError`, probe failures, node pressure/evictions, scheduling failures, DNS/network errors, RBAC 403, TLS errors, volume mount failures, panics/tracebacks).
-    - `extract_timeline`: Chronological timeline of errors, warnings, and state transitions.
-    - `search_logs`: Keyword/regex search with configurable context lines.
-    - `get_log_window`: Verbatim line windows for inspecting stack traces and surrounding events.
+- **Read-Only Live Kubernetes Tools (`src/k8s_investigator/k8s_tools.py`)**:
+  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_node_conditions`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
 - **Evidence-Grounded Reports (`src/k8s_investigator/models.py`)**:
-  - Outputs structured Pydantic reports (`InvestigationReport`) rendered as **Markdown** or **JSON**, including Executive Summary, Primary Root Cause, Detailed Findings with verbatim `source:line_number` evidence, Incident Timeline, Recommended Next Steps, and Investigation Trace.
-- **Two Ways to Run**:
-  - **`agents-cli` / ADK (`app/agent.py` + `agents-cli-manifest.yaml`)**: Interactive playground (`agents-cli playground`) and non-interactive runs (`agents-cli run "..."`) with session-stateful log loading (`load_logs_from_path`, `load_logs_from_text`).
-  - **Standalone CLI (`k8s-investigate`)**: Direct CLI supporting files, directories, piped `stdin`, targeted queries, JSON/Markdown output, and `--offline` deterministic analysis without external LLM calls.
-- **Vertex AI & Test Suite**:
-  - Configured for Vertex AI (`gemini-3.5-flash` via `app/.env` + Google Cloud ADC) as well as AI Studio (`GEMINI_API_KEY`).
-  - Unit and CLI tests under `tests/` (`pytest`).
-
-## Roadmap (Next Phases)
-
-As the project progresses beyond manual log inputs, planned milestones include:
-
-1. **Live Kubernetes Cluster Investigation**:
-   - Connect directly to live clusters (via Kubernetes Python client / `kubectl` / MCP tools) so the agent can autonomously fetch pod/node status, Kubernetes events, container logs (`--previous`), and resource manifests during an incident.
-2. **Memory Management**:
-   - Persist session context, past incident findings, cluster topology knowledge, and troubleshooting runbooks across investigations so the agent learns from historical incidents.
-3. **Observability & Evaluation**:
-   - Instrument the agent with OpenTelemetry tracing, structured logs, token/latency tracking, and repeatable evaluation datasets (`agents-cli eval`) to monitor investigation accuracy and tool-use quality.
+  - Outputs structured Pydantic reports (`InvestigationReport`) rendered as **Markdown** or **JSON**, citing verbatim `source:line_number` evidence, timelines, and remediation steps.
+- **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
+  - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
 
 ## Setup
 
@@ -140,8 +134,16 @@ report = agent.investigate(store, offline=True)
 print(render_markdown(report))
 ```
 
-## Running Tests
+## Running Tests & Evaluation
 
 ```bash
+# Unit & CLI tests
 uv run pytest -v
+
+# LLM-as-judge evaluation with agents-cli
+# (Update judge_model project ID in tests/eval/eval_config.yaml to match your GCP project)
+agents-cli eval run \
+  --dataset tests/eval/datasets/basic-dataset.json \
+  --config tests/eval/eval_config.yaml \
+  --region global
 ```

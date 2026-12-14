@@ -10,6 +10,7 @@ from app.agent import root_agent
 from k8s_investigator.adk_agent import (
     detect_k8s_patterns,
     extract_timeline,
+    fetch_pod_logs,
     get_log_window,
     load_logs_from_path,
     load_logs_from_text,
@@ -30,6 +31,12 @@ def test_adk_root_agent_has_expected_tools() -> None:
     assert tool_names == {
         "load_logs_from_path",
         "load_logs_from_text",
+        "fetch_pod_logs",
+        "list_k8s_contexts",
+        "get_cluster_pods",
+        "get_pod_details",
+        "get_k8s_events",
+        "get_node_conditions",
         "summarize_logs",
         "detect_k8s_patterns",
         "search_logs",
@@ -77,3 +84,19 @@ def test_adk_tools_load_from_text_and_missing_path() -> None:
     assert summary["total_lines"] == 1
     assert summary["sources"] == ["pasted.log"]
     assert detect_k8s_patterns(ctx)["findings"][0]["pattern"] == "image_pull_failure"
+
+
+def test_adk_fetch_pod_logs_indexes_into_session(monkeypatch: Any) -> None:
+    ctx = _make_tool_context()
+    monkeypatch.setattr(
+        "k8s_investigator.adk_agent.fetch_raw_pod_logs",
+        lambda **kwargs: (
+            True,
+            "2026-12-13T10:01:50Z ERROR Container terminated: OOMKilled (exit code 137)\n",
+        ),
+    )
+
+    summary = fetch_pod_logs("orders-api-0", ctx, namespace="prod", previous=True)
+    assert summary["total_lines"] == 1
+    assert summary["sources"] == ["k8s://prod/orders-api-0/previous"]
+    assert detect_k8s_patterns(ctx)["findings"][0]["pattern"] == "oom_killed"
