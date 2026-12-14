@@ -32,6 +32,8 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 - **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
   - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
 
+See [docs/architecture.md](docs/architecture.md) for detailed system architecture and application flow diagrams.
+
 ## Setup
 
 ### 1. Install Dependencies
