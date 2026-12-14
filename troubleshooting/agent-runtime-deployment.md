@@ -140,20 +140,19 @@ agents-cli run "What memory limit should I increase it to?" \
 1. Open `https://console.cloud.google.com/vertex-ai/agents/agent-engines/locations/us-east1/agent-engines/8474216490734714880?project=k8s-investigation-agent-517622`.
 2. Click **Playground** in the left navigation bar to chat interactively and view **Dashboard**, **Sessions**, and **Traces**.
 
-### Option C: Direct REST / `curl` (`:streamQuery`)
+![Playground session running tool calls in Google Cloud Console](images/11-agent-runtime-playground-tool-events.jpg)
+
+![Playground root-cause response output in Google Cloud Console](images/12-agent-runtime-playground-response.jpg)
+
+### Option C: Direct REST / `curl` (`:streamQuery` in Cloud Shell)
 
 ```bash
 curl -sS -X POST \
   -H "Authorization: Bearer $(gcloud auth print-access-token)" \
   -H "Content-Type: application/json" \
   "https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880:streamQuery" \
-  -d '{
-    "class_method": "async_stream_query",
-    "input": {
-      "user_id": "sre-oncall",
-      "message": "Investigate these pasted logs:\n2026-12-14T10:00:01Z ERROR kernel Out of memory: Killed process 88 (java)"
-    }
-  }'
+  -d '{"class_method":"async_stream_query","input":{"user_id":"cloud-shell-user","message":"Investigate these pasted logs:\n2026-12-14T10:00:01Z INFO pod/billing-api Memory limit 256Mi, current RSS 255Mi\n2026-12-14T10:00:02Z ERROR kernel Out of memory: Killed process 88 (java)\n2026-12-14T10:00:03Z WARN kubelet Pod billing-api State: Terminated Reason: OOMKilled ExitCode: 137"}}' \
+  | jq -r '.content.parts[]? | if .function_call then "[tool] " + .function_call.name elif .text then .text else empty end'
 ```
 
 ![Streamed tool calls and boxed response from curl :streamQuery](images/10-agent-runtime-curl-streamquery-response.png)
