@@ -238,6 +238,8 @@ curl -sS -X POST \
    - Currently deployed with `Agent Identity: Disabled`, so the hosted runtime runs as the Google-managed Reasoning Engine service agent (`service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com`, `roles/aiplatform.reasoningEngineServiceAgent`).
    - In **Pillar 3 (GOVERN)**, this transitions to **SPIFFE Agent Identity** (`--agent-identity`) and **Agent Gateway** (`--agent-gateway-egress`) for per-workload zero-trust identity and explicit tool allow/deny governance.
 
+![Gemini Platform Agents Dashboard showing Governance posture and running as a service account](images/15-agent-runtime-governance-posture.jpg)
+
 ---
 
 ## 7. Troubleshooting: `403 Cloud Resource Manager API` in `reasoning_engine_stderr`
