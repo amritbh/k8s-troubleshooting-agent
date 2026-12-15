@@ -101,22 +101,25 @@ agents-cli run "Check if services in namespace default on context kind-demo-clus
 
 ### A3. Querying Live Deployed Cloud Endpoints
 
-#### Interactive Web UI (`/dev-ui/`)
+Once strict SPIFFE enforcement (`ALLOWED_AGENT_SPIFFE_IDS` + `MCP_AUTH_MODE=spiffe`) is active on `k8s-mcp-server`, **Vertex AI Agent Runtime** (`Playground`, `:streamQuery`, and `--mode agent_runtime`) holds the provisioned `--agent-identity` SPIFFE ID needed for live GKE MCP calls. **Cloud Run** (`/dev-ui/`, `--mode a2a`) does not carry `--agent-identity`, so it can still investigate pasted logs and query Memory Bank, while live GKE MCP calls return `401` unless an allowed identity or bearer mode is configured.
 
-Open `https://<CLOUD_RUN_URL>/dev-ui/` or `http://<GKE_EXTERNAL_IP>:8080/dev-ui/` from an allowlisted IP and send:
+#### Interactive Web UI (Agent Platform Playground or ADK `/dev-ui/`)
+
+Open **Vertex AI -> Agent Platform -> Deployments -> `k8s-investigator` -> Playground** (recommended when SPIFFE MCP is enabled), or `https://<CLOUD_RUN_URL>/dev-ui/` from an allowlisted IP, and send:
 - `"Hey what can you do ?"`
 - `"Investigate these pasted logs: 2026-12-14T10:00:01Z WARN kubelet Pod api-7f State: Terminated Reason: OOMKilled ExitCode: 137"`
+- `"what is the issue with nginx pod in default ns"` (Agent Runtime Playground with live GKE SPIFFE MCP)
 
 #### Remote CLI (`agents-cli run --url`)
 
 ```bash
-# 1. Vertex AI Agent Runtime (IAM / ADC auth)
+# 1. Vertex AI Agent Runtime (IAM / ADC auth; full live GKE SPIFFE MCP + Memory Bank)
 agents-cli run \
   --url "https://us-east1-aiplatform.googleapis.com/v1/projects/<project-number>/locations/us-east1/reasoningEngines/<engine-id>" \
   --mode agent_runtime \
   "Investigate these pasted logs: 2026-12-14T10:00:01Z ERROR kernel Out of memory: Killed process 88 (java)"
 
-# 2. Cloud Run (A2A mode)
+# 2. Cloud Run (A2A mode; pasted-log analysis and Memory Bank)
 agents-cli run \
   --url "https://<CLOUD_RUN_URL>" \
   --mode a2a \
@@ -131,13 +134,30 @@ agents-cli run \
 
 *(For Cloud Shell or REST automation against Agent Runtime `:streamQuery`, see [troubleshooting/agent-runtime-deployment.md](../troubleshooting/agent-runtime-deployment.md). For Internal LoadBalancer port-forwarding on GKE, see [troubleshooting/gke-deployment.md](../troubleshooting/gke-deployment.md).)*
 
+### A4. Live GKE MCP, Memory Bank Recall & SPIFFE Audit Prompts
+
+Use these prompts against the **Vertex AI Agent Runtime** deployment (`Playground` or `agents-cli run --mode agent_runtime`):
+
+```text
+# Live cluster inspection over SPIFFE-authenticated GKE MCP
+"Check node health, pressure conditions, and verify the status of pods in namespace k8s-mcp and default."
+
+# Cross-session Memory Bank recall before live verification
+"We just got a new alert for nginx in default namespace. Check memory first for any past root cause and remediation, then confirm live cluster pod status."
+
+# Focused ImagePullBackOff diagnosis on GKE
+"what is the issue with nginx pod in default ns"
+```
+
+After running a live cluster prompt, confirm per-agent attribution in **GKE -> Clusters -> `k8s-agent-cluster` -> Logs -> Cluster Logs** by filtering for your Reasoning Engine ID (or in **Logs Explorer** with `protoPayload.authenticationInfo.authoritySelector="spiffe://..."`), as shown in [troubleshooting/spiffe-agent-identity.md](../troubleshooting/spiffe-agent-identity.md).
+
 ---
 
 ## Part B: Builder & Developer Prompts (Building or Extending This Project)
 
 Send these prompts to your coding agent (configured with `agents-cli` skills such as `google-agents-cli-adk-code`, `google-agents-cli-eval`, and `google-agents-cli-deploy`) to rebuild this project from scratch or extend an existing copy.
 
-### B1. Build From Scratch Step-by-Step (5 Stages)
+### B1. Build From Scratch Step-by-Step (7 Stages)
 
 #### Stage 1: Project Setup & Scaffolding (Pillar 1 - BUILD)
 
@@ -180,9 +200,25 @@ Send these prompts to your coding agent (configured with `agents-cli` skills suc
 13. **Restrict public endpoints to your own IP**:
     > `"Add load_balancer_source_ranges and automatic external_traffic_policy = 'Local' to the GKE Service Terraform, ignore *.auto.tfvars in .gitignore, apply your IPv4/IPv6 allowlist across both GKE LoadBalancer and Cloud Run without committing personal IPs to git, and document the architecture and runbooks."`
 
+#### Stage 6: Remote GKE MCP Access & Memory Bank (Pillar 2 - SCALE)
+
+14. **Deploy an in-cluster MCP server on GKE and connect Agent Runtime**:
+    > `"Switch the agent's deployment target to agent_runtime, set up a read-only k8s-mcp-server inside k8s-agent-cluster via Terraform HCL + Secret Manager, configure the agent to discover and invoke those 5 tools remotely without a local kubeconfig, and verify live calls."`
+15. **Enable cross-session Memory Bank recall**:
+    > `"Set up Vertex AI Memory Bank (--memory-bank) on Agent Runtime so k8s-investigator automatically saves root-cause findings after each Kubernetes investigation and recalls past incidents across sessions, verified with unit tests and live Playground recall."`
+
+#### Stage 7: Agent Identity with SPIFFE & GKE Impersonation (Pillar 3 - GOVERN)
+
+16. **Provision platform SPIFFE ID & least-privilege GCP IAM roles**:
+    > `"Give our agent its own SPIFFE agent identity (--agent-identity) on Agent Platform instead of the shared service account, grant its new SPIFFE principal the required Vertex AI, logging, monitoring, tracing, and Secret Manager roles, and revoke old shared SA access."`
+17. **Attach SPIFFE OIDC tokens on outbound MCP requests**:
+    > `"Update the agent code (agent_identity.py and adk_agent.py) so McpToolset refreshes and sends X-SPIFFE-ID and Google OIDC identity tokens on every MCP request."`
+18. **Verify SPIFFE JWTs in MCP, impersonate in GKE RBAC, & verify audit logs**:
+    > `"Update k8s-mcp-server to verify Google STS OIDC JWTs and forward Impersonate-User to the GKE API server, remove direct cluster read access from the shared MCP ServiceAccount, bind ClusterRole/k8s-mcp-readonly directly to the agent SPIFFE ID, enable GKE Data Read audit logging on container.googleapis.com, and confirm authoritySelector attribution in GKE Audit Logs."`
+
 ### B2. Task-Specific Coding-Agent Prompts (Extending Existing Code)
 
-Use these standalone prompts anytime you want your coding agent to modify a single tool, run evaluations, or switch deployment targets:
+Use these standalone prompts anytime you want your coding agent to modify a single tool, run evaluations, or extend security and deployment targets:
 
 #### Adding Individual Tools
 
@@ -202,3 +238,9 @@ Use these standalone prompts anytime you want your coding agent to modify a sing
 - `"Keep agent_runtime config preserved, configure cloud_run with custom VPC egress and Cloud NAT, and deploy publicly with ALLOWED_CIDRS='*'."`
 - `"Configure gke deployment on cluster k8s-agent-cluster while keeping all three deploy targets, expose via External LoadBalancer, and deploy."`
 - `"Restrict our live GKE LoadBalancer and Cloud Run public endpoints so only my current IP is whitelisted without committing personal IPs to git."`
+
+#### MCP, Memory Bank & SPIFFE Workload Identity
+
+- `"Set up an MCP server in our GKE cluster and configure the agent to use it so Agent Runtime can remotely inspect and troubleshoot our Kubernetes cluster."`
+- `"Set up Agent Platform Memory Bank so the agent automatically saves findings from each K8s investigation and remembers past incidents when troubleshooting new issues."`
+- `"Give our agent its own SPIFFE agent identity (--agent-identity) on Agent Platform, attach SPIFFE OIDC tokens on MCP calls, enforce verification + Kubernetes Impersonate-User in k8s-mcp-server, and bind readonly RBAC directly to the agent's SPIFFE ID."`
