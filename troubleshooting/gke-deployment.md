@@ -152,3 +152,53 @@ kubectl port-forward svc/k8s-investigator 8080:8080 -n k8s-investigator
 agents-cli run --url http://localhost:8080 --mode a2a "Investigate these pasted logs:
 2026-12-14T10:00:01Z ERROR kernel Out of memory: Killed process 88 (java) total-vm:2097152kB, anon-rss:1048576kB"
 ```
+
+---
+
+## 6. GKE Console Overview, Scaling, Revision History & Observability
+
+### Deployment Overview & Managed Pods
+
+In **Kubernetes Engine > Workloads > Deployment details > Overview**, `k8s-investigator` shows healthy CPU, Memory, and Disk charts, `2 updated, 2 ready, 2 available`, Revision 3 active, and `Horizontal Pod Autoscaler: OK`:
+
+![Deployment overview showing CPU, memory, and disk usage for k8s-investigator](images/41-gke-deployment-overview.jpg)
+
+Scrolling down on the **Overview** tab shows Active Revision 3 (`k8s-investigator-7d4cf667dd`, `2/2` running `us-east1-docker.pkg.dev/k8s-investigation-agent-517622/k8s-investigator/k8s-investigator:latest`) and the two running pods (`qwmm5` and `g645z`) with zero restarts:
+
+![Active revision 3 and managed pods running with zero restarts](images/42-gke-deployment-managed-pods.jpg)
+
+### Deployment Details & Autopilot Resource Adjustment
+
+The **Details** tab displays Autopilot's admission webhook adjustment (`autopilot.gke.io/resource-adjustment`), automatically enforcing matching ephemeral storage (`1Gi`), memory requests/limits (`1Gi` / `2Gi`), CPU (`500m` request / `1` limit), and rolling update policy (`Max unavailable: 25%, Max surge: 25%`):
+
+![Deployment details tab showing Autopilot resource adjustment annotations and update strategy](images/43-gke-deployment-details-annotations.jpg)
+
+### Autoscaling (HPA)
+
+Under **Scaling**, `HorizontalPodAutoscaler` (`k8s-investigator`) maintains `2` to `10` replicas targeting `70%` CPU utilization (showing `0.73%` CPU and `35.65%` memory utilization at idle):
+
+![Deployment scaling tab displaying active HPA with 2 to 10 replicas and 70 percent CPU target](images/44-gke-deployment-scaling-hpa.jpg)
+
+### Revision History & Kubernetes Events
+
+**Revision history** captures all three rollout revisions: Revision 1 (initial Terraform placeholder container `us-docker.pkg.dev/cloudrun/container/hello`), Revision 2 (pushed agent image), and Revision 3 (updated runtime env vars including `ALLOWED_CIDRS='*'`):
+
+![Deployment revision history showing revisions 1, 2, and 3](images/45-gke-deployment-revision-history.jpg)
+
+The **Events** tab records internal load balancer Network Endpoint Group (NEG) attachment (`Attach 1 network endpoint(s)`), `SyncLoadBalancerSuccessful`, and ReplicaSet scaling transitions as each revision rolled out:
+
+![Deployment events recording load balancer sync, NEG attachment, and ReplicaSet scaling](images/46-gke-deployment-events.jpg)
+
+### Workload & Cluster Observability + Cost Optimization
+
+The **Observability** tab tracks per-pod CPU Request %, Memory Request %, and Container Restarts (`0`), alongside sidebar views for AI Agent metrics and OpenTelemetry agent traces:
+
+![Deployment observability tab showing pod CPU, memory, and zero container restarts](images/47-gke-deployment-observability.jpg)
+
+At the cluster level (**Kubernetes clusters > Observability**), `k8s-agent-cluster` reports aggregate cluster CPU/memory request usage, `0` restarts, and Managed Prometheus sample ingestion rates:
+
+![Cluster observability showing k8s-agent-cluster CPU, memory, and Managed Prometheus ingestion](images/48-gke-cluster-observability.jpg)
+
+Under **Kubernetes clusters > Cost Optimization**, Google Cloud highlights cluster utilization and billing report links (note: GKE cost allocation breakdown applies to Standard clusters; Autopilot already bills directly per pod resource request):
+
+![Cluster cost optimization tab with link to Billing reports](images/49-gke-cluster-cost-optimization.jpg)
