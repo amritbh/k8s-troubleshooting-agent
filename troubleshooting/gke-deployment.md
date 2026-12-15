@@ -16,7 +16,7 @@ Terraform resources in [deployment/terraform/single-project/service.tf](../deplo
    - Cloud Build builds [Dockerfile](../Dockerfile) and pushes the image to `us-east1-docker.pkg.dev/k8s-investigation-agent-517622/k8s-investigator/k8s-investigator:latest`.
    - Deploys `Deployment/k8s-investigator`, `HorizontalPodAutoscaler` (`minReplicas: 2`, `maxReplicas: 10`, CPU target `70%`), and `PodDisruptionBudget` (`minAvailable: 1`) in namespace `k8s-investigator`.
 4. **LoadBalancer Service (`k8s-investigator:8080`)**:
-   - Exposes port `8080` via a Kubernetes `LoadBalancer` service (defaulting to Internal LoadBalancer + `kubectl port-forward`, or external LB if the `Internal` annotation is removed), paired with `ALLOWED_CIDRS` middleware in [app/app_utils/network.py](../app/app_utils/network.py).
+   - Exposes port `8080` via a Kubernetes `LoadBalancer` service controlled by `var.internal_load_balancer` (defaults to `false` for a public External LoadBalancer IP reachable over the internet, or set `-var=internal_load_balancer=true` for a VPC-internal LoadBalancer), paired with `ALLOWED_CIDRS` middleware in [app/app_utils/network.py](../app/app_utils/network.py).
 
 ---
 
@@ -145,7 +145,15 @@ The CLI confirms `deployment "k8s-investigator" successfully rolled out` and pri
 
 ## 5. Testing the Deployed GKE Agent
 
-Forward port `8080` locally (for the Internal LoadBalancer) and query with `agents-cli run` in A2A mode:
+When `internal_load_balancer = false` (default), query the public External LoadBalancer IP directly on port `8080`:
+
+```bash
+curl -sf http://35.229.127.108:8080/a2a/app/.well-known/agent-card.json
+agents-cli run --url http://35.229.127.108:8080 --mode a2a "Investigate these pasted logs:
+2026-12-14T10:00:01Z ERROR kernel Out of memory: Killed process 88 (java) total-vm:2097152kB, anon-rss:1048576kB"
+```
+
+If you set `-var=internal_load_balancer=true` for a VPC-internal LoadBalancer (`10.0.0.3`), forward port `8080` locally first:
 
 ```bash
 kubectl port-forward svc/k8s-investigator 8080:8080 -n k8s-investigator
@@ -202,3 +210,27 @@ At the cluster level (**Kubernetes clusters > Observability**), `k8s-agent-clust
 Under **Kubernetes clusters > Cost Optimization**, Google Cloud highlights cluster utilization and billing report links (note: GKE cost allocation breakdown applies to Standard clusters; Autopilot already bills directly per pod resource request):
 
 ![Cluster cost optimization tab with link to Billing reports](images/49-gke-cluster-cost-optimization.jpg)
+
+---
+
+## 7. Exposing the Service via Public External LoadBalancer (`35.229.127.108:8080`)
+
+To let external clients reach the GKE agent directly without `kubectl port-forward`, [variables.tf](../deployment/terraform/single-project/variables.tf) and [service.tf](../deployment/terraform/single-project/service.tf) expose `var.internal_load_balancer` (default `false`), removing `"cloud.google.com/load-balancer-type" = "Internal"` from `kubernetes_service_v1.app`.
+
+Before applying, `agents-cli deploy -d gke --dry-run` validates all 12 GCP APIs, cluster access, and IAM/ADC permissions, and `terraform plan` confirms an in-place update (`Plan: 0 to add, 1 to change, 0 to destroy`):
+
+![Dry-run validation checking APIs, cluster access, and IAM permissions](images/50-gke-external-lb-dryrun.jpg)
+
+The pre-deploy Terraform plan summary and evaluation scorecard (all 3 eval cases scoring `5.0/5` across all 3 metrics) are reviewed before applying:
+
+![Terraform plan summary and pre-deploy evaluation scores awaiting confirmation](images/51-gke-external-lb-plan-summary.jpg)
+
+Applying and re-deploying (`agents-cli deploy -d gke ...`) triggers Cloud Build `06da49ea-3dae-4f08-9050-481590994aac`, transitions `svc/k8s-investigator` to external IP `35.229.127.108:8080`, injects `APP_URL=http://35.229.127.108:8080`, and rolls out pods `k8s-investigator-5b6bc96788-4kxvr` and `k8s-investigator-5b6bc96788-mv2xh`:
+
+```bash
+kubectl get svc,pods -n k8s-investigator
+# service/k8s-investigator   LoadBalancer   34.118.225.113   35.229.127.108   8080:31911/TCP
+
+curl -sf http://35.229.127.108:8080/a2a/app/.well-known/agent-card.json
+# {"name":"k8s_investigation_agent", ... "url":"http://35.229.127.108:8080/a2a/app" ...}
+```

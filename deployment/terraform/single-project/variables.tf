@@ -47,6 +47,12 @@ variable "allowed_cidrs" {
   default     = "*"
 }
 
+variable "internal_load_balancer" {
+  type        = bool
+  description = "Set true for a VPC-internal LoadBalancer (default false exposes a public External LoadBalancer IP)."
+  default     = false
+}
+
 variable "app_sa_roles" {
   description = "List of roles to assign to the application service account"
   type        = list(string)

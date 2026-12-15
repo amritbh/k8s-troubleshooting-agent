@@ -142,9 +142,9 @@ resource "kubernetes_service_v1" "app" {
     labels = {
       app = var.project_name
     }
-    annotations = {
+    annotations = var.internal_load_balancer ? {
       "cloud.google.com/load-balancer-type" = "Internal"
-    }
+    } : {}
   }
   spec {
     type = "LoadBalancer"
