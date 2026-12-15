@@ -40,7 +40,7 @@ Before enabling `--agent-identity`, the Agent Platform **Identity** tab shows th
 
 ### Step 1: Provision Platform-Issued SPIFFE ID (`--agent-identity`)
 
-When migrating an existing Reasoning Engine that already references Secret Manager secrets (`MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest`), the very first `--agent-identity` deployment fails at container startup (`code: 3`) because Vertex AI has not yet created the agent's SPIFFE principal, so that principal cannot yet hold `roles/secretmanager.secretAccessor`.
+When migrating an existing Reasoning Engine that already references Secret Manager secrets (`MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest`), the initial `--agent-identity` deployment fails at container startup (`code: 3`) because Vertex AI has not yet provisioned the agent's SPIFFE principal, so that principal cannot yet hold `roles/secretmanager.secretAccessor`.
 
 The two-pass bootstrap resolves this cleanly:
 
@@ -75,51 +75,49 @@ agents-cli deploy -d agent_runtime \
   --no-confirm-project
 ```
 
+Verify the provisioned Reasoning Engine identity via Vertex AI REST API:
+
+```bash
+curl -sS -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://us-east1-aiplatform.googleapis.com/v1beta1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d.get("spec",{}); print(json.dumps({"identityType": s.get("identityType"), "effectiveIdentity": s.get("effectiveIdentity"), "serviceAccount": s.get("serviceAccount")}, indent=2))'
+```
+
+Verified output:
+
+```json
+{
+  "identityType": "AGENT_IDENTITY",
+  "effectiveIdentity": "agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+  "serviceAccount": null
+}
+```
+
 **Assigned Agent Identity Details**:
 
 - **Identity Type**: `AGENT_IDENTITY` (`serviceAccount: null`)
 - **SPIFFE ID URI**: `spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880`
 - **IAM Principal Member**: `principal://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880`
 
-Initial `--agent-identity` transition diagnosing Secret Manager `code: 3` and retrying with `--remove-secrets MCP_AUTH_TOKEN`:
-
-![Step 1 initial --agent-identity deploy retrying with --remove-secrets](images/88-spiffe-step1-secret-permission-retry.png)
-
-Granting `roles/secretmanager.secretAccessor` to the provisioned SPIFFE principal and re-attaching `MCP_AUTH_TOKEN`:
-
-![Step 1 granting Secret Manager access to SPIFFE principal and re-attaching secret](images/90-spiffe-step1-secret-iam-reattach.jpg)
-
-Final Step 1 deployment output confirming the new `AGENT_IDENTITY` principal:
-
-![Step 1 deployment success showing assigned SPIFFE Agent Identity](images/91-spiffe-step1-deploy-success.jpg)
-
-Inspecting the deployed Reasoning Engine `spec.identityType`, `spec.effectiveIdentity`, and project IAM bindings:
-
-![Step 1 Reasoning Engine spec inspection and initial IAM roles](images/92-spiffe-step1-spec-and-iam-roles.png)
-
-Complete Step 1 identity & IAM summary for `reasoningEngines/8474216490734714880`:
-
-![Step 1 complete assigned SPIFFE ID summary](images/93-spiffe-step1-identity-summary.jpg)
-
 #### Google Cloud Console Verification ("After")
 
 The Gemini Platform **Identity** tab now shows `Agent identity` (`principal://agents.global...`) instead of the legacy shared service account:
 
-![Agent Platform Identity tab after enabling SPIFFE showing Agent identity principal](images/89-spiffe-agent-identity-console-tab.png)
+![Agent Platform Identity tab after enabling SPIFFE showing Agent identity principal](images/88-spiffe-agent-identity-console-tab.png)
 
 Notice how the reasoning engine ID (`8474216490734714880`) in the **Identity** principal URI matches the **Resource** URI and URL path:
 
-![Agent Platform Identity tab highlighting matching reasoning engine ID 8474216490734714880](images/95-spiffe-identity-resource-id-match.png)
+![Agent Platform Identity tab highlighting matching reasoning engine ID 8474216490734714880](images/89-spiffe-identity-resource-id-match.png)
 
-Clicking into **IAM & Admin -> Managed Workload Identities -> System-generated identity** confirms `Workload Type: Agent Engine` and `Identity Type: System-generated agent identity`:
+Clicking **View details** opens **IAM & Admin -> Managed Workload Identities -> System-generated identity**, showing `Workload Type: Agent Engine` and `Identity Type: System-generated agent identity`:
 
-![Managed workload identity details page showing SPIFFE ID for Agent Engine](images/94-spiffe-managed-workload-identity-details.png)
+![Managed workload identity details page showing SPIFFE ID for Agent Engine](images/90-spiffe-managed-workload-identity-details.png)
 
 ---
 
 ### Step 2: Grant Google Cloud IAM Roles to the SPIFFE Principal & Remove Old SA Secret Binding
 
-With `AGENT_IDENTITY` active, grant project-level Vertex AI, session, logging, monitoring, tracing, and quota roles directly to the SPIFFE principal, and revoke the legacy Reasoning Engine service account's access to `k8s-mcp-auth-token`:
+Grant project-level Vertex AI, session, logging, monitoring, tracing, and quota roles directly to the SPIFFE principal, and revoke the legacy Reasoning Engine service account's access to `k8s-mcp-auth-token`:
 
 ```bash
 export PROJECT_ID="k8s-investigation-agent-517622"
@@ -140,22 +138,40 @@ for ROLE in \
     --quiet
 done
 
-# Revoke old Reasoning Engine shared SA from MCP secret
+# Revoke legacy Reasoning Engine shared SA from MCP secret
 gcloud secrets remove-iam-policy-binding k8s-mcp-auth-token \
   --project="$PROJECT_ID" \
   --member="serviceAccount:service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com" \
   --role="roles/secretmanager.secretAccessor"
 ```
 
-Live verification confirmed Gemini inference plus live MCP calls (`get_cluster_pods`, `get_pod_details`, `fetch_pod_logs`) succeed under the SPIFFE principal:
+Verify project IAM roles bound to the SPIFFE principal:
 
-![Step 2 project IAM role grants, old SA removal, and live Gemini plus MCP verification](images/96-spiffe-step2-iam-and-live-verify.png)
+```bash
+gcloud projects get-iam-policy k8s-investigation-agent-517622 \
+  --flatten="bindings[].members" \
+  --filter='bindings.members:"agents.global.org-626569433391.system.id.goog"' \
+  --format="table(bindings.role)"
+```
+
+```text
+ROLE
+roles/aiplatform.agentDefaultAccess
+roles/aiplatform.sessionUser
+roles/aiplatform.user
+roles/browser
+roles/cloudapiregistry.viewer
+roles/cloudtrace.agent
+roles/logging.logWriter
+roles/monitoring.metricWriter
+roles/serviceusage.serviceUsageConsumer
+```
 
 ---
 
 ### Step 3: Attach SPIFFE Identity + OIDC Token on Every Outbound MCP Request
 
-Implemented SPIFFE identity & OIDC token resolution in the agent client:
+Implemented SPIFFE identity and OIDC token resolution in the agent client:
 
 - **[src/k8s_investigator/agent_identity.py](../src/k8s_investigator/agent_identity.py)**:
   - `get_spiffe_id()`: Extracts the `spiffe://...` SAN URI from workload certificates (supporting `AGENT_SPIFFE_ID` override and returning `None` cleanly locally).
@@ -164,9 +180,7 @@ Implemented SPIFFE identity & OIDC token resolution in the agent client:
 - **[src/k8s_investigator/adk_agent.py](../src/k8s_investigator/adk_agent.py)**:
   - Updated `_mcp_headers` and `create_k8s_mcp_toolset` so dynamic `header_provider` refreshes SPIFFE auth headers on every outbound MCP request.
 - **[tests/unit/test_agent_identity.py](../tests/unit/test_agent_identity.py)**:
-  - Added unit tests covering X.509 SAN extraction, OIDC token caching/expiry refresh, transition vs. strict SPIFFE headers, and `McpToolset` `header_provider` wiring.
-
-![Step 3 agent identity client code and unit test verification](images/97-spiffe-step3-agent-identity-code.jpg)
+  - Added unit coverage for X.509 SAN extraction, OIDC token caching/expiry refresh, transition vs. strict SPIFFE headers, and `McpToolset` `header_provider` wiring.
 
 ---
 
@@ -191,7 +205,7 @@ In **[deployment/terraform/gke/mcp_server.tf](../deployment/terraform/gke/mcp_se
 - Injected `ALLOWED_AGENT_SPIFFE_IDS` and `MCP_OIDC_AUDIENCES=http://34.138.104.226:8080/mcp` into the `k8s-mcp-server` GKE Deployment.
 
 ```bash
-# Build updated MCP server and roll out GKE + Agent Runtime changes
+# 1. Build updated MCP server and roll out Terraform RBAC + GKE Deployment
 gcloud builds submit k8s_mcp_server \
   --tag us-east1-docker.pkg.dev/k8s-investigation-agent-517622/k8s-investigator/k8s-mcp-server:latest \
   --project k8s-investigation-agent-517622
@@ -205,6 +219,7 @@ terraform -chdir=deployment/terraform/gke apply -auto-approve \
 kubectl rollout restart deployment/k8s-mcp-server -n k8s-mcp
 kubectl rollout status deployment/k8s-mcp-server -n k8s-mcp
 
+# 2. Deploy Agent Runtime with strict SPIFFE MCP mode
 unset GEMINI_API_KEY GOOGLE_API_KEY
 agents-cli deploy -d agent_runtime \
   --project k8s-investigation-agent-517622 \
@@ -215,13 +230,54 @@ agents-cli deploy -d agent_runtime \
   --no-confirm-project
 ```
 
-Pre-deploy evaluation (`5.0/5.0` across all 3 cases), `pytest`, and targeted Terraform RBAC plan:
+#### CLI & Evaluation Verification Output
 
-![Pre-deploy pytest, agents-cli eval run 5.0 scores, and targeted Terraform RBAC plan](images/98-spiffe-step4-5-6-eval-and-tf-plan.jpg)
+1. **Unit & integration test suite** (`uv run pytest`):
 
-Live `kubectl auth can-i` checks, `401` enforcement against non-SPIFFE calls, and live Agent Runtime -> `k8s-mcp-server` `200 OK` calls:
+```text
+$ unset GEMINI_API_KEY GOOGLE_API_KEY && uv run pytest tests/unit tests/integration tests/test_adk_agent.py tests/test_log_tools.py -v
+================== 36 passed, 56 warnings in 73.02s (0:01:13) ==================
+```
 
-![Live RBAC can-i verification, 401 rejection, and Agent Runtime SPIFFE MCP logs](images/99-spiffe-live-rbac-and-mcp-verify.png)
+2. **Pre-deploy LLM-as-judge evaluation** (`agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2`):
+
+```text
+case[0]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
+case[1]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
+case[2]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
+Aggregate: 3/3 valid, 0 errors, mean_score: 5.0000, pass_rate: 1.0000 (RESULT: PASS)
+```
+
+3. **Live Kubernetes RBAC verification (`kubectl auth can-i`)**:
+
+```bash
+SPIFFE="spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"
+
+kubectl auth can-i list pods --as=system:serviceaccount:k8s-mcp:k8s-mcp-server
+# no
+kubectl auth can-i list events --as=system:serviceaccount:k8s-mcp:k8s-mcp-server
+# no
+kubectl auth can-i impersonate users/system:admin --as=system:serviceaccount:k8s-mcp:k8s-mcp-server
+# no
+kubectl auth can-i impersonate "users/${SPIFFE}" --as=system:serviceaccount:k8s-mcp:k8s-mcp-server
+# yes
+kubectl auth can-i list pods --as="$SPIFFE"
+# yes
+kubectl auth can-i get pods/log --as="$SPIFFE"
+# yes
+kubectl auth can-i delete pods --as="$SPIFFE"
+# no
+```
+
+4. **Strict SPIFFE enforcement on MCP endpoint (`POST /mcp` without SPIFFE JWT returns `401`)**:
+
+```bash
+$ curl -sS -w "\nHTTP_CODE:%{http_code}\n" -X POST http://34.138.104.226:8080/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+{"error": "Unauthorized: missing SPIFFE identity token."}
+HTTP_CODE:401
+```
 
 ---
 
@@ -229,7 +285,12 @@ Live `kubectl auth can-i` checks, `401` enforcement against non-SPIFFE calls, an
 
 #### Important GCP Logging Discovery
 
-1. **Enable Data Access audit logs for GKE reads**: By default, GKE only logs mutations (`create`/`patch`/`delete`) in `cloudaudit.googleapis.com/activity`. Read-only MCP tool calls (`io.k8s.core.v1.pods.get`, `io.k8s.core.v1.pods.list`, `io.k8s.core.v1.pods.log.get`) emit to **`cloudaudit.googleapis.com/data_access`**, which requires enabling `ADMIN_READ` and `DATA_READ` audit log configs on `container.googleapis.com` in project IAM.
+1. **Enable Data Access audit logs for GKE reads**: By default, GKE only logs write/RBAC mutations (`create`/`patch`/`delete`) in `cloudaudit.googleapis.com/activity`. Filtering Cluster Logs for `SPIFFE` before enabling Data Access logs only returns control-plane activity entries:
+
+![GKE Cluster Logs before enabling Data Access audit logs showing only control-plane write events](images/92-spiffe-gke-logs-before-data-access.png)
+
+   Read-only MCP tool calls (`io.k8s.core.v1.pods.get`, `io.k8s.core.v1.pods.list`, `io.k8s.core.v1.pods.log.get`) emit to **`cloudaudit.googleapis.com/data_access`**, which requires enabling `ADMIN_READ` and `DATA_READ` audit log configs on `container.googleapis.com` in project IAM.
+
 2. **Where GKE records impersonation**: In Kubernetes impersonation (`Impersonate-User`), GKE records the MCP pod ServiceAccount in `protoPayload.authenticationInfo.principalEmail` (`system:serviceaccount:k8s-mcp:k8s-mcp-server`) and attributes the impersonated agent SPIFFE ID in:
    - `protoPayload.authenticationInfo.authoritySelector`
    - `labels."authorization.k8s.io/reason"` (`RBAC: allowed by ClusterRoleBinding "k8s-mcp-readonly" of ClusterRole "k8s-mcp-readonly" to User "spiffe://..."`)
@@ -237,13 +298,41 @@ Live `kubectl auth can-i` checks, `401` enforcement against non-SPIFFE calls, an
 
 Running a live investigation of failing pod `nginx-777d77594-skscq` (`ImagePullBackOff`, `98%` confidence) from **Agent Platform -> Playground**:
 
-![Agent Platform Playground investigating nginx-777d77594-skscq over SPIFFE-authenticated MCP](images/100-spiffe-playground-nginx-investigation.png)
+![Agent Platform Playground investigating nginx-777d77594-skscq over SPIFFE-authenticated MCP](images/91-spiffe-playground-nginx-investigation.png)
 
-GKE **Cluster Details -> Logs -> Cluster Logs** showing `cloudaudit.googleapis.com/data_access` (`io.k8s.core.v1.pods.get` on `default:nginx-777d77594-skscq`) authorized via `ClusterRoleBinding "k8s-mcp-readonly"` for `User "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"`:
+After enabling `ADMIN_READ` + `DATA_READ` on `container.googleapis.com`, GKE **Cluster Details -> Logs -> Cluster Logs** records `cloudaudit.googleapis.com/data_access` (`io.k8s.core.v1.pods.get` on `default:nginx-777d77594-skscq`) authorized via `ClusterRoleBinding "k8s-mcp-readonly"` for `User "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"`:
 
-![GKE Cluster Logs showing data_access audit log attributed to Agent SPIFFE ID](images/101-spiffe-gke-audit-log-entry.jpg)
+![GKE Cluster Logs showing data_access audit log attributed to Agent SPIFFE ID](images/93-spiffe-gke-audit-log-entry.png)
 
-#### Console & Logs Explorer Filter Queries
+#### Verified GKE Audit Log JSON & Filter Queries
+
+Verified via `gcloud logging read`:
+
+```json
+{
+  "labels": {
+    "authentication.kubernetes.io/credential-id": "JTI=168d84c8-0bf0-44c8-bd7a-cd7d09010533",
+    "authorization.k8s.io/decision": "allow",
+    "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+  },
+  "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+  "protoPayload": {
+    "authenticationInfo": {
+      "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+      "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+    },
+    "authorizationInfo": [
+      {
+        "granted": true,
+        "permission": "io.k8s.core.v1.pods.get",
+        "resource": "core/v1/namespaces/default/pods/nginx-777d77594-skscq"
+      }
+    ],
+    "methodName": "io.k8s.core.v1.pods.get",
+    "resourceName": "core/v1/namespaces/default/pods/nginx-777d77594-skscq"
+  }
+}
+```
 
 - **GKE -> Clusters -> `k8s-agent-cluster` -> Logs -> Cluster Logs** search bar (avoids unrelated `system:gke-spiffe-controller` control-plane watch logs):
   ```text
