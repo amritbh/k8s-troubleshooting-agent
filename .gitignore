@@ -18,3 +18,4 @@ build/
 *.tfstate.*
 *.auto.tfvars
 *.local.tfvars
+deployment_metadata.json.lock

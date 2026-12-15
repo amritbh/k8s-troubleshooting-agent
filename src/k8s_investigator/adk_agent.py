@@ -40,8 +40,8 @@ Log & live Kubernetes cluster workflow:
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user provided a log file or pasted logs and did NOT ask to inspect a live cluster, analyze those logs directly and do not call `list_k8s_contexts` or probe kubeconfig contexts.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
-  - Use read-only cluster tools: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_nodes_info` (for node readiness, pressure conditions, capacity/allocatable, taints, cordoned/unschedulable state, labels, kubelet/runtime info, and live `kubectl top` usage), `get_service_endpoints` (for service selector and ready vs not-ready endpoints checks), and `get_deployment_history` (to check recent pod image, resource, or env changes across revisions).
-  - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to load live container logs into the session.
+  - Use the available read-only cluster tools (`list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, `get_deployment_history` when running with local `kubectl`, or `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, `get_nodes_info`, `fetch_pod_logs` when connected to a remote cluster MCP server).
+  - Call `fetch_pod_logs` (try `previous=True` when investigating restarts/CrashLoopBackOff) to inspect container logs; if remote `fetch_pod_logs` returns `raw_logs`, you may pass it to `load_logs_from_text` to index line numbers and detect patterns.
 - Once logs are loaded, investigate using `summarize_logs`, `detect_k8s_patterns`, `extract_timeline`, `search_logs`, and `get_log_window`.
 - After completing your investigation, call `format_incident_report` to build the structured terminal report box, and output the returned `formatted_report` text verbatim (do not wrap it in markdown code fences or alter the box borders) unless the user explicitly asks for another format.
 """
@@ -182,6 +182,14 @@ def extract_timeline(
     )
 
 
+def _extract_tool_payload(tool_response: dict[str, Any]) -> dict[str, Any]:
+    """Unwrap MCP structuredContent when present so local and MCP tools score identically."""
+    structured = tool_response.get("structuredContent")
+    if isinstance(structured, dict):
+        return structured
+    return tool_response
+
+
 def _record_tool_signal(
     tool: Any,
     args: dict[str, Any],
@@ -192,7 +200,11 @@ def _record_tool_signal(
     tool_name = getattr(tool, "name", "") or ""
     if not isinstance(tool_response, dict) or tool_name == "format_incident_report":
         return None
-    if "error" in tool_response and tool_name != "fetch_pod_logs":
+    if tool_response.get("isError"):
+        return None
+
+    payload = _extract_tool_payload(tool_response)
+    if "error" in payload and tool_name != "fetch_pod_logs":
         return None
 
     signals = dict(tool_context.state.get(_SIGNALS_KEY) or {})
@@ -209,22 +221,22 @@ def _record_tool_signal(
         "get_nodes_info": "node_info",
         "get_service_endpoints": "service_endpoints",
     }
-    if tool_name in source_map and "error" not in tool_response:
+    if tool_name in source_map and "error" not in payload:
         sources.add(source_map[tool_name])
 
     if tool_name in {"get_log_window", "search_logs", "get_pod_details", "get_deployment_history"}:
-        if "error" not in tool_response:
+        if "error" not in payload:
             signals["context_inspected"] = True
 
     if tool_name in {"load_logs_from_path", "load_logs_from_text", "fetch_pod_logs", "summarize_logs"}:
-        total = tool_response.get("total_lines")
-        if isinstance(total, int) and total > 0:
-            signals["log_lines"] = total
+        total = payload.get("total_lines")
+        if isinstance(total, (int, float)) and int(total) > 0:
+            signals["log_lines"] = int(total)
 
-    if tool_name == "detect_k8s_patterns" and tool_response.get("patterns_detected", 0) > 0:
+    if tool_name == "detect_k8s_patterns" and payload.get("patterns_detected", 0) > 0:
         signals["known_signature"] = True
     elif tool_name in {"get_cluster_pods", "get_pod_details", "get_k8s_events", "get_nodes_info"}:
-        if has_known_k8s_signature(json.dumps(tool_response)):
+        if has_known_k8s_signature(json.dumps(payload)):
             signals["known_signature"] = True
 
     signals["sources"] = sorted(sources)
@@ -293,30 +305,79 @@ def format_incident_report(
     }
 
 
+def _normalize_mcp_url(raw_url: str) -> str:
+    """Normalize base URL or /mcp URL into a Streamable HTTP /mcp endpoint."""
+    base = raw_url.strip().rstrip("/")
+    return base if base.endswith("/mcp") else f"{base}/mcp"
+
+
+def _mcp_headers() -> dict[str, str]:
+    """Read MCP_AUTH_TOKEN from env (injected via Secret Manager)."""
+    token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def create_k8s_mcp_toolset(mcp_url: str | None = None) -> Any | None:
+    """Return an ADK McpToolset when K8S_MCP_URL is configured, or None locally."""
+    url = (mcp_url if mcp_url is not None else os.environ.get("K8S_MCP_URL", "")).strip()
+    if not url:
+        return None
+
+    from google.adk.tools.mcp_tool import McpToolset
+    from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+
+    headers = _mcp_headers()
+    return McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url=_normalize_mcp_url(url),
+            headers=headers or None,
+            timeout=30.0,
+            sse_read_timeout=300.0,
+        ),
+        header_provider=lambda _ctx: _mcp_headers(),
+    )
+
+
 def create_adk_agent(model: str | None = None) -> LlmAgent:
     """Create the ADK LlmAgent instance used by `agents-cli` and `adk`."""
+    mcp_toolset = create_k8s_mcp_toolset()
+    include_local_k8s = os.environ.get("K8S_INCLUDE_LOCAL_KUBECTL", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+    tools: list[Any] = [
+        load_logs_from_path,
+        load_logs_from_text,
+        summarize_logs,
+        detect_k8s_patterns,
+        search_logs,
+        get_log_window,
+        extract_timeline,
+        format_incident_report,
+    ]
+    if mcp_toolset is not None:
+        tools.append(mcp_toolset)
+    if mcp_toolset is None or include_local_k8s:
+        tools.extend(
+            [
+                fetch_pod_logs,
+                list_k8s_contexts,
+                get_cluster_pods,
+                get_pod_details,
+                get_deployment_history,
+                get_k8s_events,
+                get_nodes_info,
+                get_service_endpoints,
+            ]
+        )
+
     return LlmAgent(
         name="k8s_investigation_agent",
         model=model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL,
         description="Investigates Kubernetes logs and live cluster state to produce root-cause analysis backed by verbatim evidence.",
         instruction=ADK_INSTRUCTION,
         after_tool_callback=_record_tool_signal,
-        tools=[
-            load_logs_from_path,
-            load_logs_from_text,
-            fetch_pod_logs,
-            list_k8s_contexts,
-            get_cluster_pods,
-            get_pod_details,
-            get_deployment_history,
-            get_k8s_events,
-            get_nodes_info,
-            get_service_endpoints,
-            summarize_logs,
-            detect_k8s_patterns,
-            search_logs,
-            get_log_window,
-            extract_timeline,
-            format_incident_report,
-        ],
+        tools=tools,
     )

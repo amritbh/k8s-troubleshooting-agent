@@ -59,6 +59,12 @@ variable "load_balancer_source_ranges" {
   default     = []
 }
 
+variable "mcp_server_source_ranges" {
+  type        = list(string)
+  description = "Optional L4 firewall CIDR allowlist for the in-cluster MCP server LoadBalancer. Empty allows Vertex AI Agent Runtime + bearer auth."
+  default     = []
+}
+
 variable "app_sa_roles" {
   description = "List of roles to assign to the application service account"
   type        = list(string)
