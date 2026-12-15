@@ -1,0 +1,100 @@
+# Persistent Cross-Session Memory via Vertex AI Memory Bank
+
+This runbook documents configuring **Vertex AI Agent Platform Memory Bank** for `k8s-investigator` so the agent automatically saves resolved Kubernetes incident root causes and remediations after each investigation and recalls past incidents across separate sessions.
+
+## 1. Architecture & Why Memory Bank Matters
+
+Short-term **session state** lets an agent remember messages within one conversation thread, but once an operator starts a new session days later, that context is gone. **Memory Bank** adds long-term structured memory scoped by `user_id` so recurring outages (for example, a microservice returning to `CrashLoopBackOff`) start with historical context instead of from scratch:
+
+![Why Memory Bank architecture diagram](../docs/images/02-why-memory-bank.jpg)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Op as On-Call Engineer (user_id)
+    participant S1 as Agent Runtime (Session 1)
+    participant CB as after_agent_callback (save_investigation_to_memory)
+    participant MB as Vertex AI Memory Bank (reasoningEngines/.../memories)
+    participant S2 as Agent Runtime (Session 2)
+
+    Op->>S1: Investigate payment-service OOMKilled + remediation note
+    S1-->>Op: Structured incident report (OOMKilled Exit Code 137, 128Mi limit)
+    S1->>CB: Agent turn finishes
+    CB->>MB: add_session_to_memory() triggers async GenerateMemories
+    Note over MB: Distills durable fact scoped to user_id
+    Op->>S2: New session days later: "payment-service is crashing again"
+    S2->>MB: PreloadMemoryTool + load_memory(query)
+    MB-->>S2: Returns prior 128Mi -> 512Mi & GOMEMLIMIT=400MiB fact
+    S2-->>Op: Summarizes prior root cause & fix before deeper inspection
+```
+
+---
+
+## 2. Implementation Across All Serving Paths
+
+1. **Shared Memory & Target Resolution** ([app/app_utils/services.py](../app/app_utils/services.py)):
+   - Added `MEMORY_SERVICE_URI = "shared://memory"` and registered the `"shared"` scheme on ADK's service registry (`get_memory_service()`).
+   - Added `_resolve_agent_engine_target(raw_engine_id)` so either a full resource path (`projects/<num>/locations/<loc>/reasoningEngines/<id>`) or a bare engine ID resolves to a regional Vertex AI location (for example `us-east1`, avoiding `global` lookup errors) and passes the bare numeric engine ID to `VertexAiMemoryBankService` and `VertexAiSessionService`.
+   - Falls back cleanly to `InMemoryMemoryService` for local development (`agents-cli run` / `pytest` / evals) when `GOOGLE_CLOUD_AGENT_ENGINE_ID` and `MEMORY_BANK_AGENT_ENGINE_ID` are unset.
+2. **Unified Runtime & Web Wiring** ([app/fast_api_app.py](../app/fast_api_app.py), [app/app_utils/reasoning_engine_adapter.py](../app/app_utils/reasoning_engine_adapter.py)):
+   - Passed `memory_service_uri=services.MEMORY_SERVICE_URI` into `get_fast_api_app(...)` (ADK Web UI and SSE routes).
+   - Passed `memory_service=services.get_memory_service()` into `Runner(...)` inside `lifespan` (A2A server path).
+   - Passed `memory_service_builder=services.get_memory_service` into `AdkApp(...)` inside `get_runtime()` (Vertex AI Agent Runtime `:query` / `:streamQuery` / Playground).
+3. **Agent Tools & Persistence Callback** ([src/k8s_investigator/adk_agent.py](../src/k8s_investigator/adk_agent.py)):
+   - Attached `PreloadMemoryTool()` (automatically injects `<PAST_CONVERSATIONS>` context on every turn) and `load_memory_tool` (on-demand semantic search by service, namespace, pod, or failure signature).
+   - Updated `ADK_INSTRUCTION` so the investigator checks Memory Bank before diagnosing recurring issues and cites prior incidents accurately without confusing historical facts with current cluster evidence.
+   - Attached `after_agent_callback=save_investigation_to_memory`, which calls `await callback_context.add_session_to_memory()` after each investigation while ignoring missing-memory-service `ValueError` or non-fatal backend errors cleanly.
+4. **Unit & Regression Coverage** ([tests/unit/test_memory_bank.py](../tests/unit/test_memory_bank.py)):
+   - Verified engine path/region resolution, local-vs-Vertex memory service switching, `save_investigation_to_memory` callback persistence, and cross-session recall via `PreloadMemoryTool`.
+
+---
+
+## 3. Baseline Console State & Pre-Deploy Verification
+
+Before deploying Memory Bank integration, the **Memories** view in Google Cloud Console (`reasoningEngines/8474216490734714880/memories`) starts empty with zero stored facts:
+
+![Vertex AI Agent Platform Memories baseline empty state](./images/72-memory-bank-console-empty.jpg)
+*Baseline Agent Platform **Memories** tab (`Unstructured` and `Structured` filters, empty table prior to enabling Memory Bank).*
+
+All unit tests, live integration tests (`19 passed`), pre-deploy `agents-cli eval run` checks (`5.0/5` across all 3 eval cases), and `agents-cli deploy -d agent_runtime --dry-run` passed before rolling out the update:
+
+![Pre-deploy unit, integration, and eval checks running](./images/73-memory-bank-predeploy-tests.jpg)
+*Pre-deploy `uv run pytest tests/unit tests/integration -v` (`19 passed in 94.97s`) followed by `agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2`.*
+
+![Pre-deploy verification summary and readiness check](./images/74-memory-bank-deploy-summary.jpg)
+*Pre-deploy verification scorecard (`5.0000` mean score, `1.0000` pass rate) and `--dry-run` confirmation preserving `K8S_MCP_URL` and `MCP_AUTH_TOKEN`.*
+
+---
+
+## 4. Deploying & Testing Cross-Session Recall Live
+
+Deploy the updated agent to Vertex AI Agent Runtime while preserving remote GKE MCP connectivity:
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY && agents-cli deploy -d agent_runtime \
+  --project k8s-investigation-agent-517622 \
+  --region us-east1 \
+  --env-vars K8S_MCP_URL=http://34.138.104.226:8080/mcp \
+  --secrets MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest \
+  --no-confirm-project
+```
+
+### Live Cross-Session Verification Results
+
+Tested end-to-end against `projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880` for `user_id="sre-memory-demo"`:
+
+1. **Session 1 (`1898275489273872384`)**: Submitted `payment-service` `OOMKilled` (`Exit Code: 137`, `128Mi` memory limit during Stripe webhook batch flush) along with the verified remediation (`128Mi` -> `512Mi`, `GOMEMLIMIT=400MiB`). The agent produced a `98%` confidence `OOMKILLED_EXIT_137` report and triggered `save_investigation_to_memory`.
+2. **Async Memory Generation (~10 seconds)**: Polling `async_search_memory` and `GET /v1beta1/.../memories?filter=scope.user_id%3Dsre-memory-demo` returned 1 extracted fact:
+   - Resource: `projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880/memories/3964623975237025792`
+   - Fact: `"Raising the memory limit from 128Mi to 512Mi and setting GOMEMLIMIT=400MiB resolved the OOMKilled outage for the payment-api container in the checkout-prod namespace during a Stripe webhook batch flush on December 14, 2026."`
+3. **Session 2 (`8892365710580252672`)**: In a brand-new session for `user_id="sre-memory-demo"`, asked what previously caused `payment-service` in `checkout-prod` to crash and how it was fixed. The agent invoked `load_memory` and immediately recalled both the root cause (`OOMKilled` at `128Mi` during Stripe webhook batch flush) and the exact remediation (`128Mi` -> `512Mi`, `GOMEMLIMIT=400MiB`).
+
+Inspect persisted memories directly via REST or in the Cloud Console:
+
+```bash
+curl -sS \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://us-east1-aiplatform.googleapis.com/v1beta1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880/memories?filter=scope.user_id%3Dsre-memory-demo"
+```
+
+- **Console Memories Tab**: [View Memories in Agent Platform](https://console.cloud.google.com/vertex-ai/agents/agent-engines/locations/us-east1/agent-engines/8474216490734714880/memories?project=k8s-investigation-agent-517622)

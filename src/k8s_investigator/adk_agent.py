@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import ToolContext
+from google.adk.tools.load_memory_tool import load_memory_tool
+from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 
 from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
 from k8s_investigator.confidence import (
@@ -30,12 +34,14 @@ from k8s_investigator.models import format_incident_box
 
 _STATE_KEY = "k8s_log_records"
 _SIGNALS_KEY = "k8s_signals"
+logger = logging.getLogger(__name__)
 
 ADK_INSTRUCTION = (
     SYSTEM_PROMPT
     + """
 
 Log & live Kubernetes cluster workflow:
+- Past incident memory: When `<PAST_CONVERSATIONS>` or `load_memory` returns prior root causes, affected services, or fixes from earlier incidents, review that history first to guide your checks and note recurring patterns alongside freshly verified cluster or log evidence.
 - If the user provides a log file or directory path, call `load_logs_from_path` first.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user provided a log file or pasted logs and did NOT ask to inspect a live cluster, analyze those logs directly and do not call `list_k8s_contexts` or probe kubeconfig contexts.
@@ -338,6 +344,21 @@ def create_k8s_mcp_toolset(mcp_url: str | None = None) -> Any | None:
     )
 
 
+async def save_investigation_to_memory(callback_context: CallbackContext) -> None:
+    """Persist completed investigations to ADK Memory Bank after each agent turn."""
+    session = getattr(callback_context, "session", None)
+    events = getattr(session, "events", None)
+    if events is not None and len(events) == 0:
+        return None
+    try:
+        await callback_context.add_session_to_memory()
+    except ValueError:
+        logger.debug("Skipping memory save: no memory service configured for runner.")
+    except Exception as exc:
+        logger.warning("Failed to save session to memory: %s", exc)
+    return None
+
+
 def create_adk_agent(model: str | None = None) -> LlmAgent:
     """Create the ADK LlmAgent instance used by `agents-cli` and `adk`."""
     mcp_toolset = create_k8s_mcp_toolset()
@@ -348,6 +369,8 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
     }
 
     tools: list[Any] = [
+        PreloadMemoryTool(),
+        load_memory_tool,
         load_logs_from_path,
         load_logs_from_text,
         summarize_logs,
@@ -379,5 +402,6 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
         description="Investigates Kubernetes logs and live cluster state to produce root-cause analysis backed by verbatim evidence.",
         instruction=ADK_INSTRUCTION,
         after_tool_callback=_record_tool_signal,
+        after_agent_callback=save_investigation_to_memory,
         tools=tools,
     )

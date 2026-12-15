@@ -31,6 +31,8 @@ def test_adk_root_agent_has_expected_tools() -> None:
     tool_names = {getattr(t, "__name__", getattr(t, "name", "")) for t in root_agent.tools}
     assert root_agent.name == "k8s_investigation_agent"
     assert tool_names == {
+        "preload_memory",
+        "load_memory",
         "load_logs_from_path",
         "load_logs_from_text",
         "fetch_pod_logs",
