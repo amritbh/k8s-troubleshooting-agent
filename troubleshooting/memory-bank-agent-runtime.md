@@ -101,6 +101,9 @@ Verified with `user_id="vais-query-reasoning-engine"` (the scope used by Google 
 2. **Immediate Persistence**: `GET /v1beta1/.../memories?filter=scope.user_id%3Dvais-query-reasoning-engine` returned `memories/4847329502201643008` with the full diagnosis and next step.
 3. **Session 2 (`3987945716373782528`)**: In a brand-new session under the same user scope, `"what was the issue with nginx-777d77594-skscq in default ns ?"` immediately recalled the `ImagePullBackOff` / `ErrImagePull` root cause (`nginx123` / `nginx123:abc`) via `PreloadMemoryTool`.
 
+![Agent Platform Playground fresh-session recall for nginx-777d77594-skscq](./images/76-memory-bank-playground-nginx-recall.jpg)
+*Fresh Playground session (`775753282151776256`) recalling the prior `nginx-777d77594-skscq` `ImagePullBackOff` diagnosis (`nginx123:abc`) in a single turn via `PreloadMemoryTool` without re-querying GKE.*
+
 > [!NOTE]
 > Memories are scoped per `user_id`. Cloud Console Playground uses `user_id="vais-query-reasoning-engine"`, whereas standalone ADK Web UI (`/dev-ui/?userId=user` on Cloud Run or GKE) uses `user_id="user"` and only shares the same cluster/Memory Bank setup if deployed with matching `K8S_MCP_URL`, `MCP_AUTH_TOKEN`, and `GOOGLE_CLOUD_AGENT_ENGINE_ID`.
 
