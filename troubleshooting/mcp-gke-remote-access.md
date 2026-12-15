@@ -138,3 +138,42 @@ Observed tool calls executed by Agent Runtime over MCP:
 - `get_nodes_info {}` -> returned both `ek-standard-8` GKE nodes (`Ready: True`, zero pressure conditions)
 - `get_cluster_pods {'namespace': 'k8s-investigator'}` -> returned `k8s-investigator` replicas (`Running 1/1`)
 - `get_cluster_pods {'namespace': 'k8s-mcp'}` -> returned `k8s-mcp-server-7f4bb48487-5th2w` (`Running 1/1`)
+
+---
+
+## 7. Console Verification Screenshots
+
+In **Security > Secret Manager**, `k8s-mcp-auth-token` stores the generated bearer token (`Version 1`, `Enabled`, Google-managed encryption):
+
+![Secret Manager k8s-mcp-auth-token Version 1 enabled](images/62-mcp-secret-manager-token.jpg)
+
+In **Kubernetes Engine > Workloads**, both `k8s-investigator` (`2/2` pods in namespace `k8s-investigator`) and `k8s-mcp-server` (`1/1` pod in namespace `k8s-mcp`) run side-by-side on `k8s-agent-cluster`:
+
+![GKE Workloads overview showing k8s-investigator and k8s-mcp-server healthy](images/63-mcp-gke-workloads-overview.jpg)
+
+Opening `Deployment: k8s-mcp-server` confirms Revision 1 (`us-east1-docker.pkg.dev/k8s-investigation-agent-517622/k8s-investigator/k8s-mcp-server:latest`), running pod `k8s-mcp-server-7f4bb48487-5th2w`, Load balancer endpoint `34.138.104.226:8080`, and Secret `k8s-mcp-auth` mounted:
+
+![Deployment details for k8s-mcp-server showing LoadBalancer endpoint and k8s-mcp-auth Secret](images/64-mcp-deployment-details.jpg)
+
+Opening `Pod details` for `k8s-mcp-server-7f4bb48487-5th2w` verifies healthy resource limits (`0.5` CPU / `1Gi` memory request; `1` CPU / `2Gi` limit) and `Running` status:
+
+![Pod details for k8s-mcp-server showing CPU, memory, and disk graphs](images/65-mcp-pod-details.jpg)
+
+Visiting `http://34.138.104.226:8080` directly in a browser without the bearer token returns `HTTP 401` (`Unauthorized: invalid or missing bearer token.`), confirming unauthenticated callers cannot reach the Kubernetes API tools:
+
+![Unauthenticated browser request returning 401 Unauthorized from BearerAuthMiddleware](images/66-mcp-unauth-bearer-401.png)
+
+---
+
+## 8. Running MCP Server Requests From Vertex AI Playground
+
+You do not need to enter the MCP URL or bearer token in the Playground UI. Because Agent Runtime was deployed with `K8S_MCP_URL` and Secret Manager `MCP_AUTH_TOKEN`, `k8s-investigator` connects to the GKE MCP server automatically whenever you ask about the cluster:
+
+1. Open your deployed Agent Engine in Google Cloud Console:
+   `https://console.cloud.google.com/vertex-ai/agents/agent-engines/locations/us-east1/agent-engines/8474216490734714880?project=k8s-investigation-agent-517622`
+2. Select the **Playground** tab.
+3. Send a live cluster prompt, for example:
+   - `"Inspect our live Kubernetes cluster: check node health and conditions, and list all pods in namespaces k8s-investigator and k8s-mcp."`
+   - `"Check for any Warning events in the last hour across all namespaces and inspect k8s-mcp-server pod details and logs."`
+   - `"Fetch the latest logs from pod k8s-mcp-server-7f4bb48487-5th2w in namespace k8s-mcp."`
+4. Watch the Playground event/trace timeline execute `get_nodes_info`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, and `fetch_pod_logs` remotely over MCP and return the investigation summary.
