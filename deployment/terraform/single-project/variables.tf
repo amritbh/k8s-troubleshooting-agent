@@ -35,22 +35,51 @@ variable "telemetry_logs_filter" {
   default     = "labels.service_name=\"k8s-investigator\" labels.type=\"agent_telemetry\""
 }
 
+variable "allowed_cidrs" {
+  type        = string
+  description = "Comma-separated CIDR allowlist or '*' for public access."
+  default     = "*"
+}
+
+variable "vpc_name" {
+  type        = string
+  description = "Custom VPC network name for Cloud Run Direct VPC egress."
+  default     = "k8s-agent-prod-vpc"
+}
+
+variable "egress_subnet_name" {
+  type        = string
+  description = "Private egress subnet name inside the VPC."
+  default     = "k8s-agent-egress-subnet"
+}
+
+variable "egress_subnet_cidr" {
+  type        = string
+  description = "CIDR block for the private egress subnet."
+  default     = "10.10.0.0/24"
+}
+
+variable "cloud_router_name" {
+  type        = string
+  description = "Cloud Router name for Cloud NAT."
+  default     = "k8s-agent-router"
+}
+
+variable "cloud_nat_name" {
+  type        = string
+  description = "Cloud NAT gateway name."
+  default     = "k8s-agent-nat"
+}
+
 variable "app_sa_roles" {
   description = "List of roles to assign to the application service account"
   type        = list(string)
   default = [
 
     "roles/aiplatform.user",
-    "roles/aiplatform.sessionUser",
     "roles/logging.logWriter",
     "roles/cloudtrace.agent",
     "roles/storage.admin",
     "roles/serviceusage.serviceUsageConsumer",
   ]
-}
-
-variable "agent_framework" {
-  description = "Framework label on the Agent Runtime deployment. The Google Cloud console reads it to pick a playground; override it when the container is not an ADK app."
-  type        = string
-  default     = "google-adk"
 }
