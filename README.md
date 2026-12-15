@@ -166,7 +166,7 @@ This repository supports all three `agents-cli` production deployment targets fr
 | **Scaling & Billing** | Platform autoscaling (`0..10`), pay per session/compute | Request or instance autoscaling (`0..10`), fast cold starts | Kubernetes HPA (`2..10` pods) + VPA + Autopilot node auto-provisioning + PDB |
 | **Networking** | Managed runtime (optional PSC attachment for private VPC) | Direct VPC egress (`k8s-agent-prod-vpc`) + Cloud NAT + `ALLOWED_CIDRS` | Private VPC (`k8s-investigator-network`), private nodes, internal firewall & Cloud NAT |
 | **Identity & Access** | Cloud IAM + Vertex AI Reasoning Engine Service Agent (upgradeable to SPIFFE Agent Identity) | Cloud IAM (`roles/run.invoker`) or public + `ALLOWED_CIDRS` IP allowlist | GKE Workload Identity (`iam.gke.io/gcp-service-account`), zero static keys |
-| **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/single-project/](deployment/terraform/single-project/) |
+| **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/gke/](deployment/terraform/gke/) |
 | **Runbook** | [troubleshooting/agent-runtime-deployment.md](troubleshooting/agent-runtime-deployment.md) | [troubleshooting/cloud-run-deployment.md](troubleshooting/cloud-run-deployment.md) | [troubleshooting/gke-deployment.md](troubleshooting/gke-deployment.md) |
 
 ### Usage Commands
@@ -236,7 +236,7 @@ gcloud artifacts repositories delete cloud-run-source-deploy --location="$REGION
 
 ```bash
 # Destroy GKE Autopilot cluster, VPC, NAT, Artifact Registry, IAM, and K8s resources
-terraform -chdir=deployment/terraform/single-project destroy -var="project_id=$PROJECT_ID"
+terraform -chdir=deployment/terraform/gke destroy -var="project_id=$PROJECT_ID"
 ```
 
 *(If you ran `terraform apply` inside `deployment/terraform/cloud_run/` or `deployment/terraform/agent_runtime/`, run `terraform -chdir=... destroy -var="project_id=$PROJECT_ID"` there as well.)*
