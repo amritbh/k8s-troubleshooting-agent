@@ -262,8 +262,11 @@ After adding remote GKE MCP tools (`k8s-mcp-server`) and Vertex AI Memory Bank i
 ### Problems Encountered & Fixes
 
 1. **Missing Secret Manager IAM permission on Cloud Run revision startup**:
-   - *Symptom*: Passing `--secrets MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest` failed deployment with:
+   - *Symptom*: Passing `--secrets MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest` failed deployment on `k8s-investigator-00005-rbd` with:
      `Permission denied on secret: projects/791057061769/secrets/k8s-mcp-auth-token/versions/latest for Revision service account 791057061769-compute@developer.gserviceaccount.com.`
+
+   ![Cloud Run Console showing k8s-investigator-00005-rbd failing on k8s-mcp-auth-token permission denied](images/80-cloudrun-secret-permission-denied.png)
+
    - *Fix*: Grant `roles/secretmanager.secretAccessor` on `k8s-mcp-auth-token` to the Cloud Run service account before deploying:
      ```bash
      gcloud secrets add-iam-policy-binding k8s-mcp-auth-token \
@@ -271,6 +274,8 @@ After adding remote GKE MCP tools (`k8s-mcp-server`) and Vertex AI Memory Bank i
        --member="serviceAccount:791057061769-compute@developer.gserviceaccount.com" \
        --role="roles/secretmanager.secretAccessor"
      ```
+
+   ![Terminal granting Secret Manager Secret Accessor role and re-launching Cloud Run deploy](images/81-cloudrun-secret-iam-grant-redeploy.png)
 2. **Multiple `--env-vars` flags overwriting each other in `agents-cli deploy`**:
    - *Symptom*: Passing separate `--env-vars` flags kept only the last flag in `gcloud run deploy --update-env-vars`.
    - *Fix*: Combine env vars in one comma-separated `--env-vars` flag (leave `ALLOWED_CIDRS` untouched so `gcloud` preserves your existing dual-stack allowlist):
@@ -284,6 +289,9 @@ After adding remote GKE MCP tools (`k8s-mcp-server`) and Vertex AI Memory Bank i
      ```
 3. **`agents-cli deploy -d cloud_run` strips `allUsers` invoker IAM (`--no-allow-unauthenticated`)**:
    - *Symptom*: `agents-cli deploy -d cloud_run` invokes `gcloud run deploy ... --no-allow-unauthenticated`, removing `allUsers` `roles/run.invoker` even when Layer 7 `ALLOWED_CIDRS` protects `/dev-ui/`.
+
+   ![Cloud Run deploy completion, get-iam-policy without allUsers, and describe env verification](images/82-cloudrun-deploy-env-and-iam-check.png)
+
    - *Fix*: Restore `allUsers` `roles/run.invoker` after deployment while keeping `ALLOWED_CIDRS` (for example `IPv4/32` + `IPv6/64`) enforced inside FastAPI:
      ```bash
      gcloud run services add-iam-policy-binding k8s-investigator \
@@ -301,3 +309,5 @@ Tested live against `https://k8s-investigator-791057061769.us-east1.run.app`:
 - **Session 2 (`290631159790960640`, `userId="user"`)**: Brand-new session called `load_memory` and immediately recalled the `ImagePullBackOff` / `nginx123:abc` root cause and `kubectl set image` remediation.
 
 ![Live Cloud Run verification hitting GKE MCP server and Vertex AI Memory Bank across two sessions](images/79-cloudrun-live-mcp-memory-verification.jpg)
+
+![ADK Dev UI on redeployed Cloud Run using VertexAiSessionService session ID](images/83-cloudrun-dev-ui-redeployed-session.png)
