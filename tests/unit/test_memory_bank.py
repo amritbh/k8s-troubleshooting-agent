@@ -15,7 +15,12 @@ from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 from google.genai import types
 
 from app.app_utils import services
-from k8s_investigator.adk_agent import create_adk_agent, save_investigation_to_memory
+from k8s_investigator.adk_agent import (
+    _PENDING_MEMORY_KEY,
+    create_adk_agent,
+    format_incident_report,
+    save_investigation_to_memory,
+)
 
 
 def test_resolve_agent_engine_target_handles_full_path_and_global(
@@ -136,3 +141,63 @@ async def test_cross_session_preload_memory_recalls_past_incident() -> None:
     assert "PAST_CONVERSATIONS" in injected
     assert "payment-service" in injected
     assert "OOMKilled" in injected
+
+
+@pytest.mark.anyio
+async def test_format_incident_report_persists_direct_vertex_memory() -> None:
+    session_service = InMemorySessionService()
+    session = await session_service.create_session(
+        app_name="app", user_id="vais-query-reasoning-engine", session_id="s-nginx"
+    )
+    session.events.append(Event(author="user", content=types.Content(role="user", parts=[types.Part.from_text(text="check nginx")])))
+
+    generate_mock = AsyncMock()
+    fake_api_client = SimpleNamespace(memory_banks=SimpleNamespace(memories=SimpleNamespace(generate=generate_mock)))
+    fake_memory_service = SimpleNamespace(
+        _agent_engine_id="8474216490734714880",
+        _get_api_client=lambda: fake_api_client,
+    )
+    inv_ctx = SimpleNamespace(
+        app_name="app",
+        user_id="vais-query-reasoning-engine",
+        session=session,
+        memory_service=fake_memory_service,
+        invocation_id="inv-nginx",
+    )
+    tool_ctx = ToolContext(invocation_context=inv_ctx)
+
+    format_incident_report(
+        incident_title="Pod default/nginx-777d77594-skscq in ImagePullBackOff",
+        status_code="ERR_IMAGE_PULL_NOT_FOUND",
+        severity="HIGH",
+        summary="Container nginx123 cannot pull non-existent image nginx123:abc.",
+        detected_condition="ImagePullBackOff / ErrImagePull",
+        root_cause_headline="Image nginx123:abc does not exist in registry",
+        root_cause_body="Registry returned not found.",
+        possible_causes=["Typo in image tag"],
+        diagnostic_signature="ImagePullBackOff",
+        evidence=["Failed to pull image nginx123:abc"],
+        timeline=["Pulled nginx123:abc -> Failed"],
+        next_steps=["Update pod image to nginx:latest"],
+        tool_context=tool_ctx,
+    )
+    assert "ImagePullBackOff" in str(tool_ctx.state.get(_PENDING_MEMORY_KEY))
+
+    cb_ctx = SimpleNamespace(
+        session=session,
+        state=tool_ctx.state,
+        _invocation_context=inv_ctx,
+        add_session_to_memory=AsyncMock(),
+    )
+    await save_investigation_to_memory(cb_ctx)
+
+    cb_ctx.add_session_to_memory.assert_awaited_once()
+    generate_mock.assert_awaited_once()
+    call_kwargs = generate_mock.await_args.kwargs
+    assert call_kwargs["name"] == "reasoningEngines/8474216490734714880"
+    assert call_kwargs["scope"] == {"app_name": "app", "user_id": "vais-query-reasoning-engine"}
+    direct_mem = call_kwargs["direct_memories_source"]["direct_memories"][0]
+    assert "nginx-777d77594-skscq" in direct_mem["fact"]
+    assert "ImagePullBackOff" in direct_mem["fact"]
+    assert direct_mem["topics"] == [{"custom_memory_topic_label": "k8s_incident_findings"}]
+    assert tool_ctx.state.get(_PENDING_MEMORY_KEY) == ""

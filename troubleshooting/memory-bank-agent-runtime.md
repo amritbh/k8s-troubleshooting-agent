@@ -43,9 +43,10 @@ sequenceDiagram
 3. **Agent Tools & Persistence Callback** ([src/k8s_investigator/adk_agent.py](../src/k8s_investigator/adk_agent.py)):
    - Attached `PreloadMemoryTool()` (automatically injects `<PAST_CONVERSATIONS>` context on every turn) and `load_memory_tool` (on-demand semantic search by service, namespace, pod, or failure signature).
    - Updated `ADK_INSTRUCTION` so the investigator checks Memory Bank before diagnosing recurring issues and cites prior incidents accurately without confusing historical facts with current cluster evidence.
-   - Attached `after_agent_callback=save_investigation_to_memory`, which calls `await callback_context.add_session_to_memory()` after each investigation while ignoring missing-memory-service `ValueError` or non-fatal backend errors cleanly.
-4. **Unit & Regression Coverage** ([tests/unit/test_memory_bank.py](../tests/unit/test_memory_bank.py)):
-   - Verified engine path/region resolution, local-vs-Vertex memory service switching, `save_investigation_to_memory` callback persistence, and cross-session recall via `PreloadMemoryTool`.
+   - Attached `after_agent_callback=save_investigation_to_memory`, which calls `await callback_context.add_session_to_memory()` and also persists structured incident findings from `format_incident_report` directly via Vertex AI `direct_memories_source` (`_persist_direct_memory_fact`, topic `k8s_incident_findings`) so autonomous cluster diagnoses (even when the user provides zero runbook hints) are consolidated into Memory Bank.
+   - Guarded `load_logs_from_path` and [`LogStore.from_files`](../src/k8s_investigator/log_tools.py) against broad directory paths (`.`, `/`), dependency trees (`.venv`, `.git`), binaries, and oversized bundles so ADK Web UI queries never OOM-kill containers.
+4. **Unit & Regression Coverage** ([tests/unit/test_memory_bank.py](../tests/unit/test_memory_bank.py), [tests/test_log_tools.py](../tests/test_log_tools.py), [tests/test_adk_agent.py](../tests/test_adk_agent.py)):
+   - Verified engine path/region resolution, local-vs-Vertex memory service switching, `save_investigation_to_memory` callback + direct structured persistence, cross-session recall via `PreloadMemoryTool`, and broad log-path safeguards.
 
 ---
 
@@ -91,6 +92,17 @@ Tested end-to-end against `projects/791057061769/locations/us-east1/reasoningEng
 
 ![Live cross-session Memory Bank verification output](./images/75-memory-bank-live-cross-session-test.jpg)
 *End-to-end Memory Bank test against live Agent Runtime: Session 1 investigation report, async memory extraction (`memories/3964623975237025792`), and Session 2 cross-session recall.*
+
+### Live Playground-Scoped Pod Recall (`nginx-777d77594-skscq`)
+
+Verified with `user_id="vais-query-reasoning-engine"` (the scope used by Google Cloud Console's Playground UI) and custom Memory Bank topic `k8s_incident_findings`:
+
+1. **Session 1 (`6558375203695493120`)**: Asked `"what is the issue with nginx-777d77594-skscq in the default ns ?"` with no manual notes. The agent inspected live GKE via MCP (`get_pod_details`, `get_k8s_events`, `fetch_pod_logs`) and identified `IMAGE_PULL_BACKOFF` (`nginx123:abc` not found in `docker.io/library/nginx123:abc`).
+2. **Immediate Persistence**: `GET /v1beta1/.../memories?filter=scope.user_id%3Dvais-query-reasoning-engine` returned `memories/4847329502201643008` with the full diagnosis and next step.
+3. **Session 2 (`3987945716373782528`)**: In a brand-new session under the same user scope, `"what was the issue with nginx-777d77594-skscq in default ns ?"` immediately recalled the `ImagePullBackOff` / `ErrImagePull` root cause (`nginx123` / `nginx123:abc`) via `PreloadMemoryTool`.
+
+> [!NOTE]
+> Memories are scoped per `user_id`. Cloud Console Playground uses `user_id="vais-query-reasoning-engine"`, whereas standalone ADK Web UI (`/dev-ui/?userId=user` on Cloud Run or GKE) uses `user_id="user"` and only shares the same cluster/Memory Bank setup if deployed with matching `K8S_MCP_URL`, `MCP_AUTH_TOKEN`, and `GOOGLE_CLOUD_AGENT_ENGINE_ID`.
 
 Inspect persisted memories directly via REST or in the Cloud Console:
 

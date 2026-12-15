@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -270,6 +271,64 @@ def _parse_log_line(line_number: int, source: str, raw: str) -> LogEntry:
     )
 
 
+_SKIP_DIR_NAMES = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".venv",
+        "venv",
+        "env",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".terraform",
+        "node_modules",
+    }
+)
+_BINARY_EXTENSIONS = frozenset(
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".ico",
+        ".pdf",
+        ".pyc",
+        ".pyo",
+        ".so",
+        ".dylib",
+        ".dll",
+        ".exe",
+        ".bin",
+        ".whl",
+        ".zip",
+        ".tar",
+        ".gz",
+        ".bz2",
+        ".xz",
+    }
+)
+MAX_LOG_FILES = 200
+MAX_TOTAL_LOG_BYTES = 20 * 1024 * 1024
+
+
+def _collect_directory_log_files(directory: Path) -> list[Path]:
+    """Collect candidate text/log files under a directory while skipping env/binary trees."""
+    collected: list[Path] = []
+    for root, dirnames, filenames in os.walk(directory):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIR_NAMES)
+        root_path = Path(root)
+        for filename in sorted(filenames):
+            candidate = root_path / filename
+            if candidate.suffix.lower() in _BINARY_EXTENSIONS:
+                continue
+            collected.append(candidate)
+    return collected
+
+
 class LogStore:
     """In-memory indexed store of Kubernetes log lines."""
 
@@ -292,13 +351,24 @@ class LogStore:
             if not path.exists():
                 raise FileNotFoundError(f"Log path does not exist: {path}")
             if path.is_dir():
-                dir_files = sorted(p for p in path.rglob("*") if p.is_file())
-                resolved_files.extend(dir_files)
+                resolved_files.extend(_collect_directory_log_files(path))
             else:
                 resolved_files.append(path)
 
         if not resolved_files:
             raise ValueError("No log files found in the provided path(s).")
+        if len(resolved_files) > MAX_LOG_FILES:
+            raise ValueError(
+                f"Too many files ({len(resolved_files)} > {MAX_LOG_FILES}); "
+                "pass a specific log file or dedicated logs subdirectory."
+            )
+
+        total_bytes = sum(file_path.stat().st_size for file_path in resolved_files)
+        if total_bytes > MAX_TOTAL_LOG_BYTES:
+            raise ValueError(
+                f"Log input size ({total_bytes} bytes) exceeds limit "
+                f"({MAX_TOTAL_LOG_BYTES} bytes); pass a narrower log file or tail window."
+            )
 
         entries: list[LogEntry] = []
         line_number = 1

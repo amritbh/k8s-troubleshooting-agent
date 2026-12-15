@@ -104,3 +104,15 @@ def test_from_files_and_directory_and_timeline(tmp_path: Path) -> None:
 def test_from_files_missing_path_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         LogStore.from_files([tmp_path / "does-not-exist.log"])
+
+
+def test_from_files_skips_venv_and_binary_files(tmp_path: Path) -> None:
+    log_dir = tmp_path / "bundle"
+    (log_dir / ".venv" / "lib").mkdir(parents=True)
+    (log_dir / ".venv" / "lib" / "noise.py").write_text("ERROR should be ignored\n", encoding="utf-8")
+    (log_dir / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (log_dir / "pod.log").write_text("2026-12-14T10:00:00Z ERROR ImagePullBackOff\n", encoding="utf-8")
+
+    store = LogStore.from_files([log_dir])
+    assert store.total_lines == 1
+    assert store.summarize()["sources"] == [str(log_dir / "pod.log")]

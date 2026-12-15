@@ -83,6 +83,10 @@ def test_adk_tools_load_from_text_and_missing_path() -> None:
     err = load_logs_from_path("/nonexistent/k8s.log", ctx)
     assert "error" in err
 
+    for broad_path in (".", "./", "/"):
+        broad_err = load_logs_from_path(broad_path, ctx)
+        assert "Refusing to scan broad directory" in broad_err["error"]
+
     summary = load_logs_from_text(
         "2026-12-13T12:00:00Z ERROR Error: ImagePullBackOff\n",
         ctx,
