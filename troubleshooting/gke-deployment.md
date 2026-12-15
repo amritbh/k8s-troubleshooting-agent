@@ -254,3 +254,9 @@ curl -sf http://35.229.127.108:8080/a2a/app/.well-known/agent-card.json
 Opening `http://35.229.127.108:8080/dev-ui/` in a browser loads the ADK Web UI directly over the External LoadBalancer, ready for interactive Kubernetes cluster and log investigations:
 
 ![Live ADK Web UI reachable directly at http://35.229.127.108:8080/dev-ui/](images/57-gke-adk-dev-ui-public.jpg)
+
+---
+
+## 8. Locking Down Public Endpoints to Your IP Only
+
+See the dedicated runbook [public-endpoint-ip-whitelisting.md](public-endpoint-ip-whitelisting.md) for setting `load_balancer_source_ranges`, automatic `external_traffic_policy = "Local"`, gitignored `local.auto.tfvars`, and dual-stack `ALLOWED_CIDRS` across GKE and Cloud Run.

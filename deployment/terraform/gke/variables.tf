@@ -53,6 +53,12 @@ variable "internal_load_balancer" {
   default     = false
 }
 
+variable "load_balancer_source_ranges" {
+  type        = list(string)
+  description = "Optional L4 firewall CIDR allowlist for the LoadBalancer service (e.g. [\"YOUR_IP/32\"]). Empty keeps default access."
+  default     = []
+}
+
 variable "app_sa_roles" {
   description = "List of roles to assign to the application service account"
   type        = list(string)

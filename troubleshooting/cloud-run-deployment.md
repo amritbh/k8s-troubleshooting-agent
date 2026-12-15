@@ -215,6 +215,8 @@ Shows live `2xx` request count, request latencies, end-to-end latency breakdown,
 
 ## 7. Locking Down Access After the Demo
 
+For a full walkthrough covering IP whitelisting across all public endpoints (Cloud Run `ALLOWED_CIDRS` dual-stack IPv4/IPv6 and GKE `loadBalancerSourceRanges` + `ALLOWED_CIDRS`), see [public-endpoint-ip-whitelisting.md](public-endpoint-ip-whitelisting.md).
+
 To restrict the service back to internal/corporate CIDRs and require IAM auth:
 
 ```bash
