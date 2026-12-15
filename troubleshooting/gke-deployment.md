@@ -6,7 +6,7 @@ This runbook covers configuring `gke` as the production deployment target with `
 
 ![Deploy to GKE architecture plan](images/29-gke-deployment-plan.jpg)
 
-Terraform resources in [deployment/terraform/single-project/service.tf](../deployment/terraform/single-project/service.tf) provision:
+Terraform resources in [deployment/terraform/gke/service.tf](../deployment/terraform/gke/service.tf) provision:
 
 1. **Custom VPC Network (`k8s-investigator-network`)**: Private GKE subnet (`10.0.0.0/20`), internal firewall rule (`k8s-investigator-allow-internal`), Cloud Router, and Cloud NAT (`k8s-investigator-nat`) so private nodes reach Google APIs and outbound registries without public node IPs.
 2. **Private GKE Autopilot Cluster (`k8s-agent-cluster` in `us-east1`)**:
@@ -25,7 +25,7 @@ Terraform resources in [deployment/terraform/single-project/service.tf](../deplo
 All three deployment targets (`agent_runtime`, `cloud_run`, and `gke`) are preserved together in this repository instead of replacing one another:
 
 - [app/fast_api_app.py](../app/fast_api_app.py) includes ADK SSE, A2A, Reasoning Engine adapter routes (`app/app_utils/reasoning_engine_adapter.py`), and `ALLOWED_CIDRS` middleware (`app/app_utils/network.py`).
-- [deployment/terraform/README.md](../deployment/terraform/README.md) keeps `agent_runtime/`, `cloud_run/`, and `single-project/` (`gke`) Terraform configs side-by-side, so you can deploy any target anytime with `agents-cli deploy -d <agent_runtime|cloud_run|gke>`.
+- [deployment/terraform/README.md](../deployment/terraform/README.md) keeps `agent_runtime/`, `cloud_run/`, and `gke/` (with a `single-project -> gke` symlink for `agents-cli`) side-by-side, so you can deploy any target anytime with `agents-cli deploy -d <agent_runtime|cloud_run|gke>`.
 
 Switch the manifest default to `gke` (keeping all three Terraform directories intact) and validate:
 
@@ -37,8 +37,8 @@ agents-cli scaffold enhance --deployment-target gke --cicd-runner skip -y --pref
 Validate Terraform configuration:
 
 ```bash
-terraform -chdir=deployment/terraform/single-project init -input=false
-terraform -chdir=deployment/terraform/single-project validate
+terraform -chdir=deployment/terraform/gke init -input=false
+terraform -chdir=deployment/terraform/gke validate
 ```
 
 Run tests and evaluation:
@@ -215,7 +215,7 @@ Under **Kubernetes clusters > Cost Optimization**, Google Cloud highlights clust
 
 ## 7. Exposing the Service via Public External LoadBalancer (`35.229.127.108:8080`)
 
-To let external clients reach the GKE agent directly without `kubectl port-forward`, [variables.tf](../deployment/terraform/single-project/variables.tf) and [service.tf](../deployment/terraform/single-project/service.tf) expose `var.internal_load_balancer` (default `false`), removing `"cloud.google.com/load-balancer-type" = "Internal"` from `kubernetes_service_v1.app`.
+To let external clients reach the GKE agent directly without `kubectl port-forward`, [variables.tf](../deployment/terraform/gke/variables.tf) and [service.tf](../deployment/terraform/gke/service.tf) expose `var.internal_load_balancer` (default `false`), removing `"cloud.google.com/load-balancer-type" = "Internal"` from `kubernetes_service_v1.app`.
 
 Before applying, `agents-cli deploy -d gke --dry-run` validates all 12 GCP APIs, cluster access, and IAM/ADC permissions, and `terraform plan` confirms an in-place update (`Plan: 0 to add, 1 to change, 0 to destroy`):
 
