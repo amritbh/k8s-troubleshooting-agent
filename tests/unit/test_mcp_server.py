@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import socket
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import jwt
 import pytest
 import uvicorn
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
 from k8s_investigator.adk_agent import (
     _normalize_mcp_url,
@@ -17,6 +21,7 @@ from k8s_investigator.adk_agent import (
     create_adk_agent,
     create_k8s_mcp_toolset,
 )
+from k8s_mcp_server import auth as mcp_auth
 from k8s_mcp_server import k8s_client
 from k8s_mcp_server.server import BearerAuthMiddleware, create_http_app
 
@@ -175,6 +180,7 @@ async def test_bearer_auth_middleware_enforces_token_and_allows_healthz(monkeypa
         await mw(scope, receive, send)
         return events[0]["status"], events[1]["body"]
 
+    monkeypatch.delenv("ALLOWED_AGENT_SPIFFE_IDS", raising=False)
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("MCP_ALLOW_UNAUTHENTICATED", raising=False)
     status, _ = await call("/healthz")
@@ -193,6 +199,123 @@ async def test_bearer_auth_middleware_enforces_token_and_allows_healthz(monkeypa
     status, body = await call("/mcp", [(b"authorization", b"Bearer super-secret-token")])
     assert status == 200
     assert body == b"ok"
+
+
+@pytest.mark.anyio
+async def test_spiffe_oidc_middleware_and_k8s_impersonation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mcp_auth.clear_oidc_caches()
+    priv_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk_dict = json.loads(RSAAlgorithm.to_jwk(priv_key.public_key()))
+    jwk_dict["kid"] = "k1"
+    jwk_dict["use"] = "sig"
+    jwk_dict["alg"] = "RS256"
+
+    issuer = (
+        "https://sts.googleapis.com/v1/organizations/626569433391/"
+        "locations/global/workloadIdentityPools/agents.global.org-626569433391.system.id.goog"
+    )
+    spiffe_id = (
+        "spiffe://agents.global.org-626569433391.system.id.goog/resources/"
+        "aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"
+    )
+    audience = "http://34.138.104.226:8080/mcp"
+
+    def fake_fetch_json(url: str):
+        if url.endswith("/.well-known/openid-configuration"):
+            return {"issuer": issuer, "jwks_uri": f"{issuer}/openid/jwks"}
+        if url.endswith("/openid/jwks"):
+            return {"keys": [jwk_dict]}
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(mcp_auth, "_fetch_json", fake_fetch_json)
+    monkeypatch.setenv("ALLOWED_AGENT_SPIFFE_IDS", spiffe_id)
+    monkeypatch.setenv("MCP_OIDC_AUDIENCES", audience)
+
+    now = dt.datetime.now(tz=dt.timezone.utc)
+    good_jwt = jwt.encode(
+        {
+            "iss": issuer,
+            "sub": spiffe_id,
+            "aud": audience,
+            "iat": int(now.timestamp()),
+            "exp": int((now + dt.timedelta(minutes=5)).timestamp()),
+        },
+        priv_key,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    untrusted_jwt = jwt.encode(
+        {
+            "iss": issuer,
+            "sub": "spiffe://agents.global.org-626569433391.system.id.goog/resources/other-agent",
+            "aud": audience,
+            "iat": int(now.timestamp()),
+            "exp": int((now + dt.timedelta(minutes=5)).timestamp()),
+        },
+        priv_key,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+
+    observed_impersonation: list[str | None] = []
+
+    async def inner_app(scope, receive, send):
+        observed_impersonation.append(mcp_auth.get_current_impersonate_user())
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"2")]})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    mw = BearerAuthMiddleware(inner_app)
+
+    async def call(headers: list[tuple[bytes, bytes]]) -> int:
+        events: list[dict] = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(msg):
+            events.append(msg)
+
+        await mw({"type": "http", "path": "/mcp", "headers": headers}, receive, send)
+        return events[0]["status"]
+
+    # Missing SPIFFE JWT rejected.
+    assert await call([(b"authorization", b"Bearer static-only")]) == 401
+    # Untrusted SPIFFE subject rejected with 403.
+    assert await call([(b"x-agent-identity-token", untrusted_jwt.encode("ascii"))]) == 403
+    # Header spoofing mismatch rejected with 403.
+    assert (
+        await call(
+            [
+                (b"x-agent-identity-token", good_jwt.encode("ascii")),
+                (b"x-spiffe-id", b"spiffe://spoofed/agent"),
+            ]
+        )
+        == 403
+    )
+    # Valid SPIFFE JWT passes and propagates into Impersonate-User header context.
+    assert (
+        await call(
+            [
+                (b"authorization", f"Bearer {good_jwt}".encode("ascii")),
+                (b"x-spiffe-id", spiffe_id.encode("ascii")),
+            ]
+        )
+        == 200
+    )
+    assert observed_impersonation == [spiffe_id]
+
+    # Outside request context -> no leftover impersonation; inside context -> sets header.
+    monkeypatch.setattr(k8s_client.config, "load_incluster_config", lambda: None)
+    tok = mcp_auth.SPIFFE_USER_CTX.set(spiffe_id)
+    try:
+        core_v1, apps_v1 = k8s_client._load_k8s_client()
+        assert core_v1.api_client.default_headers["Impersonate-User"] == spiffe_id
+        assert apps_v1.api_client.default_headers["Impersonate-User"] == spiffe_id
+    finally:
+        mcp_auth.SPIFFE_USER_CTX.reset(tok)
+    mcp_auth.clear_oidc_caches()
 
 
 def test_adk_agent_tool_selection_for_local_vs_mcp(monkeypatch: pytest.MonkeyPatch) -> None:

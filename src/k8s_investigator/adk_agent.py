@@ -15,6 +15,7 @@ from google.adk.tools.load_memory_tool import load_memory_tool
 from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 
 from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
+from k8s_investigator.agent_identity import build_mcp_auth_headers
 from k8s_investigator.confidence import (
     ConfidenceSignals,
     compute_confidence_score,
@@ -345,10 +346,11 @@ def _normalize_mcp_url(raw_url: str) -> str:
     return base if base.endswith("/mcp") else f"{base}/mcp"
 
 
-def _mcp_headers() -> dict[str, str]:
-    """Read MCP_AUTH_TOKEN from env (injected via Secret Manager)."""
-    token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
-    return {"Authorization": f"Bearer {token}"} if token else {}
+def _mcp_headers(mcp_url: str | None = None) -> dict[str, str]:
+    """Build outbound MCP headers including SPIFFE identity and bearer/OIDC credentials."""
+    target_url = (mcp_url if mcp_url is not None else os.environ.get("K8S_MCP_URL", "")).strip()
+    normalized = _normalize_mcp_url(target_url) if target_url else ""
+    return build_mcp_auth_headers(normalized)
 
 
 def create_k8s_mcp_toolset(mcp_url: str | None = None) -> Any | None:
@@ -360,15 +362,16 @@ def create_k8s_mcp_toolset(mcp_url: str | None = None) -> Any | None:
     from google.adk.tools.mcp_tool import McpToolset
     from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
 
-    headers = _mcp_headers()
+    normalized_url = _normalize_mcp_url(url)
+    headers = _mcp_headers(normalized_url)
     return McpToolset(
         connection_params=StreamableHTTPConnectionParams(
-            url=_normalize_mcp_url(url),
+            url=normalized_url,
             headers=headers or None,
             timeout=30.0,
             sse_read_timeout=300.0,
         ),
-        header_provider=lambda _ctx: _mcp_headers(),
+        header_provider=lambda _ctx: _mcp_headers(normalized_url),
     )
 
 

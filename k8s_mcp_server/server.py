@@ -12,6 +12,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from k8s_mcp_server.auth import (
+    SPIFFE_USER_CTX,
+    SpiffeAuthError,
+    parse_csv_env,
+    verify_spiffe_oidc_token,
+)
 from k8s_mcp_server.k8s_client import (
     fetch_pod_logs,
     get_cluster_pods,
@@ -40,10 +46,17 @@ def create_mcp_server() -> MCPServer:
 
 
 class BearerAuthMiddleware:
-    """Pure ASGI bearer-token gate that keeps /healthz accessible for probes."""
+    """Pure ASGI auth gate supporting SPIFFE OIDC verification and legacy bearer fallback."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
+
+    @staticmethod
+    def _extract_headers(scope: Scope) -> dict[str, str]:
+        return {
+            name.decode("latin-1").lower(): value.decode("latin-1").strip()
+            for name, value in (scope.get("headers") or [])
+        }
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -66,6 +79,50 @@ class BearerAuthMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
 
+        headers = self._extract_headers(scope)
+        auth_header = headers.get("authorization", "")
+        prefix = "Bearer "
+        bearer_token = auth_header[len(prefix) :].strip() if auth_header.startswith(prefix) else ""
+        spiffe_jwt = headers.get("x-agent-identity-token", "").strip()
+        if not spiffe_jwt and bearer_token.count(".") == 2:
+            spiffe_jwt = bearer_token
+
+        allowed_spiffe_ids = parse_csv_env("ALLOWED_AGENT_SPIFFE_IDS")
+        if allowed_spiffe_ids:
+            require_shared = os.environ.get("MCP_REQUIRE_SHARED_TOKEN", "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+            }
+            expected_shared = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+            if require_shared and expected_shared:
+                if not bearer_token or not hmac.compare_digest(bearer_token, expected_shared):
+                    await self._send_json(send, 401, {"error": "Unauthorized: invalid or missing bearer token."})
+                    return
+
+            if not spiffe_jwt:
+                await self._send_json(send, 401, {"error": "Unauthorized: missing SPIFFE identity token."})
+                return
+
+            allowed_audiences = parse_csv_env("MCP_OIDC_AUDIENCES") or parse_csv_env("MCP_OIDC_AUDIENCE")
+            try:
+                verified_spiffe_id = verify_spiffe_oidc_token(
+                    spiffe_jwt,
+                    allowed_spiffe_ids=allowed_spiffe_ids,
+                    allowed_audiences=allowed_audiences,
+                    presented_spiffe_header=headers.get("x-spiffe-id", "").strip(),
+                )
+            except SpiffeAuthError as exc:
+                await self._send_json(send, exc.status_code, {"error": exc.message})
+                return
+
+            ctx_token = SPIFFE_USER_CTX.set(verified_spiffe_id)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                SPIFFE_USER_CTX.reset(ctx_token)
+            return
+
         expected = os.environ.get("MCP_AUTH_TOKEN", "").strip()
         allow_unauth = os.environ.get("MCP_ALLOW_UNAUTHENTICATED", "").strip().lower() in {
             "1",
@@ -79,15 +136,7 @@ class BearerAuthMiddleware:
             await self._send_json(send, 503, {"error": "MCP_AUTH_TOKEN is not configured."})
             return
 
-        auth_header = ""
-        for name, value in scope.get("headers") or []:
-            if name.lower() == b"authorization":
-                auth_header = value.decode("latin-1").strip()
-                break
-
-        prefix = "Bearer "
-        presented = auth_header[len(prefix) :].strip() if auth_header.startswith(prefix) else ""
-        if not presented or not hmac.compare_digest(presented, expected):
+        if not bearer_token or not hmac.compare_digest(bearer_token, expected):
             await self._send_json(send, 401, {"error": "Unauthorized: invalid or missing bearer token."})
             return
 

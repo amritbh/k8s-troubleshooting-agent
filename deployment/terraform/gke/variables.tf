@@ -65,6 +65,18 @@ variable "mcp_server_source_ranges" {
   default     = []
 }
 
+variable "agent_spiffe_ids" {
+  type        = list(string)
+  description = "Trusted agent SPIFFE IDs granted read-only GKE RBAC and impersonation via k8s-mcp-server. When empty, falls back to the shared MCP SA binding."
+  default     = []
+}
+
+variable "mcp_oidc_audiences" {
+  type        = list(string)
+  description = "Expected OIDC audiences when k8s-mcp-server verifies agent SPIFFE identity JWTs."
+  default     = []
+}
+
 variable "app_sa_roles" {
   description = "List of roles to assign to the application service account"
   type        = list(string)
