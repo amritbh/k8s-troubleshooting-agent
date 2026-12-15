@@ -166,3 +166,50 @@ agents-cli run \
 ```
 
 *(For Cloud Shell or REST automation against Agent Runtime `:streamQuery`, see [troubleshooting/agent-runtime-deployment.md](../troubleshooting/agent-runtime-deployment.md). For Internal LoadBalancer port-forwarding on GKE, see [troubleshooting/gke-deployment.md](../troubleshooting/gke-deployment.md).)*
+
+---
+
+## 5. Build-From-Scratch Prompts (Rebuilding This Project Step by Step)
+
+If you are starting from an empty directory with `agents-cli` installed in your coding agent, use these prompts in order to recreate this project cleanly:
+
+### Stage 1: Project Setup & Scaffolding (Pillar 1 - BUILD)
+
+1. **Bootstrap the ADK Python agent project**:
+   > `"Scaffold a new Python ADK agent project named k8s-investigator using agents-cli, wired with GEMINI.md rules, app/agent.py, and basic unit/eval directories."`
+2. **Add indexed log ingestion & pattern detection tools**:
+   > `"Build an indexed LogStore module and expose ADK tools (load_logs_from_path, load_logs_from_text, summarize_logs, detect_k8s_patterns, search_logs, get_log_window, extract_timeline) backed by tool_context.state so the agent never guesses line numbers."`
+3. **Add read-only Kubernetes cluster tools**:
+   > `"Add read-only kubectl wrapper tools (list_k8s_contexts, get_cluster_pods, get_pod_details, get_deployment_history, get_k8s_events, get_nodes_info, get_service_endpoints, fetch_pod_logs) so the agent can troubleshoot live clusters safely without any write/delete permissions."`
+4. **Add structured boxed output & deterministic confidence scoring**:
+   > `"Add a format_incident_report tool that renders a boxed terminal incident report (summary, root cause, diagnostic signature, line-numbered evidence, timeline, next steps) and computes a deterministic confidence score from after_tool_callback tool signals rather than letting the model guess a percentage."`
+5. **Document setup & architecture**:
+   > `"Add setup steps to README.md (including how to claim Google Cloud $300 free credits and configure Vertex AI ADC), and create docs/architecture.md with system and application flow diagrams."`
+
+### Stage 2: Local Cluster Testing (`kind`) & Hallucination Fixes
+
+6. **Reproduce `ImagePullBackOff` on `kind`**:
+   > `"Create a local kind cluster named demo-cluster, deploy a broken nginx image (nginxabc:123) that enters ImagePullBackOff, and verify the agent diagnoses it using cluster events, pod details, and deployment history."`
+7. **Reproduce silent `OOMKilled` (`payments-db`)**:
+   > `"Deploy a MySQL pod with an insufficient 128Mi memory limit so kubelet logs show no OOM string, verify our get_pod_details and get_nodes_info tools catch Exit Code 137 / OOMKilled instead of hallucinating, and document the workflow."`
+
+### Stage 3: LLM-as-Judge Evaluation Workflow
+
+8. **Synthesize scenarios and configure grading criteria**:
+   > `"Synthesize Kubernetes incident evaluation test cases covering OOMKilled, CrashLoopBackOff, ImagePullBackOff, node MemoryPressure, readiness probe failure, and service endpoint issues. Configure tests/eval/eval_config.yaml with custom LLM-as-judge rubrics for root cause evidence, boxed format compliance, and tool trajectory."`
+9. **Generate traces, grade, and iterate**:
+   > `"Run agents-cli eval run on our dataset, inspect the trace scorecard, fix any failing cases or missing tools, and re-run until every metric scores 4.5+ out of 5."`
+
+### Stage 4: Multi-Target Production Deployments (Pillar 2 - DEPLOY & SCALE)
+
+10. **Deploy to Vertex AI Agent Runtime**:
+    > `"Set agent_runtime as the deployment target, pass pre-deploy evals, enable required APIs (including cloudresourcemanager.googleapis.com for telemetry), deploy to Vertex AI Agent Engine, and verify with CLI, REST :streamQuery, and Cloud Console Playground."`
+11. **Deploy to Cloud Run (preserving `agent_runtime`)**:
+    > `"Preserve the agent_runtime Terraform config in its own directory, switch deployment target to cloud_run with a custom VPC, Private Google Access egress subnet, Cloud Router/NAT, and AllowedCidrsMiddleware in app/fast_api_app.py, then deploy publicly with ALLOWED_CIDRS='*' for verification."`
+12. **Deploy to GKE Autopilot (preserving all 3 targets)**:
+    > `"Preserve agent_runtime and cloud_run configs side-by-side alongside gke in deployment/terraform/, configure a private GKE Autopilot cluster with Workload Identity, HPA, PDB, and External LoadBalancer, and add target comparison + teardown steps to README.md."`
+
+### Stage 5: Network Hardening & IP Allowlisting (Pillar 3 - GOVERN)
+
+13. **Restrict public endpoints to your own IP**:
+    > `"Add load_balancer_source_ranges and automatic external_traffic_policy = 'Local' to the GKE Service Terraform, ignore *.auto.tfvars in .gitignore, apply your IPv4/IPv6 allowlist across both GKE LoadBalancer and Cloud Run without committing personal IPs to git, and document the architecture and runbooks."`
