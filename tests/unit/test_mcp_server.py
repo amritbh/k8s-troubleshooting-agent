@@ -199,13 +199,13 @@ def test_adk_agent_tool_selection_for_local_vs_mcp(monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("K8S_MCP_URL", raising=False)
     local_agent = create_adk_agent()
     assert create_k8s_mcp_toolset() is None
-    assert len(local_agent.tools) == 16
+    assert len(local_agent.tools) == 18
 
     monkeypatch.setenv("K8S_MCP_URL", "http://127.0.0.1:8080")
     monkeypatch.delenv("K8S_INCLUDE_LOCAL_KUBECTL", raising=False)
     remote_agent = create_adk_agent()
     assert _normalize_mcp_url("http://127.0.0.1:8080/") == "http://127.0.0.1:8080/mcp"
-    assert len(remote_agent.tools) == 9  # 8 local log/report tools + 1 McpToolset
+    assert len(remote_agent.tools) == 11  # 2 memory tools + 8 local log/report tools + 1 McpToolset
 
 
 def test_record_tool_signal_unwraps_mcp_structured_content() -> None:

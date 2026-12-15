@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.tools import ToolContext
+from google.adk.tools.load_memory_tool import load_memory_tool
+from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 
 from k8s_investigator.agent import DEFAULT_MODEL, SYSTEM_PROMPT
 from k8s_investigator.confidence import (
@@ -30,13 +35,16 @@ from k8s_investigator.models import format_incident_box
 
 _STATE_KEY = "k8s_log_records"
 _SIGNALS_KEY = "k8s_signals"
+_PENDING_MEMORY_KEY = "temp:k8s_pending_memory_fact"
+logger = logging.getLogger(__name__)
 
 ADK_INSTRUCTION = (
     SYSTEM_PROMPT
     + """
 
 Log & live Kubernetes cluster workflow:
-- If the user provides a log file or directory path, call `load_logs_from_path` first.
+- Past incident memory: When `<PAST_CONVERSATIONS>` or `load_memory` returns prior root causes, affected services, or fixes from earlier incidents, review that history first to guide your checks and note recurring patterns alongside freshly verified cluster or log evidence.
+- If the user provides a log file or directory path, call `load_logs_from_path` first. Do NOT call `load_logs_from_path` with broad guesses like `"."` or `"/"` when the user only asked about a live pod or did not provide a log file path.
 - If the user pastes raw log lines in their message, call `load_logs_from_text` first.
 - If the user provided a log file or pasted logs and did NOT ask to inspect a live cluster, analyze those logs directly and do not call `list_k8s_contexts` or probe kubeconfig contexts.
 - If the user asks to investigate a live Kubernetes cluster, pod, namespace, or context:
@@ -58,14 +66,33 @@ def _get_store(tool_context: ToolContext) -> LogStore | None:
 def _no_logs_error() -> dict[str, Any]:
     return {
         "error": (
-            "No logs are loaded in this session yet. Call `load_logs_from_path`, "
-            "`load_logs_from_text`, or `fetch_pod_logs` first."
+            "No logs are loaded in this session yet. Call `fetch_pod_logs` for a live pod, "
+            "`load_logs_from_text` if the user pasted logs, or `load_logs_from_path` only "
+            "when the user explicitly gave a log file or directory path."
         )
     }
 
 
+def _is_unsafe_broad_path(raw_path: str) -> bool:
+    stripped = raw_path.strip()
+    if not stripped or stripped in {".", "./", "..", "../", "/"}:
+        return True
+    try:
+        resolved = Path(stripped).expanduser().resolve()
+    except OSError:
+        return False
+    return resolved in {Path("/").resolve(), Path.cwd().resolve(), Path.home().resolve()}
+
+
 def load_logs_from_path(path: str, tool_context: ToolContext) -> dict[str, Any]:
-    """Load Kubernetes logs from a file or directory path into the current session and return a summary."""
+    """Load Kubernetes logs from a specific file or logs directory path into the session."""
+    if _is_unsafe_broad_path(path):
+        return {
+            "error": (
+                f"Refusing to scan broad directory path '{path}'. "
+                "Provide a specific log file or dedicated logs subdirectory."
+            )
+        }
     try:
         store = LogStore.from_files([path])
     except (FileNotFoundError, ValueError, OSError) as exc:
@@ -298,6 +325,13 @@ def format_incident_report(
         timeline_lines=timeline,
         next_steps=next_steps,
     )
+    if tool_context is not None and has_finding:
+        first_step = next_steps[0] if next_steps else ""
+        step_suffix = f" Recommended next step: {first_step}" if first_step else ""
+        tool_context.state[_PENDING_MEMORY_KEY] = (
+            f"{incident_title} ({detected_condition} / {status_code}): "
+            f"{summary} Root cause: {root_cause_headline}.{step_suffix}"
+        )
     return {
         "formatted_report": formatted,
         "confidence_percent": computed_score,
@@ -338,6 +372,64 @@ def create_k8s_mcp_toolset(mcp_url: str | None = None) -> Any | None:
     )
 
 
+async def _persist_direct_memory_fact(callback_context: CallbackContext, fact: str) -> None:
+    """Persist structured incident findings directly to Vertex AI Memory Bank when active.
+
+    Conversation extraction drops assistant-only diagnoses unless the user explicitly states
+    remediation notes; sending direct_memories_source consolidates cluster findings automatically.
+    """
+    inv_ctx = getattr(callback_context, "_invocation_context", None)
+    memory_service = getattr(inv_ctx, "memory_service", None)
+    agent_engine_id = getattr(memory_service, "_agent_engine_id", None)
+    get_api_client = getattr(memory_service, "_get_api_client", None)
+    session = getattr(callback_context, "session", None)
+    if not (agent_engine_id and callable(get_api_client) and session is not None):
+        return None
+    try:
+        from google.adk.memory.vertex_ai_memory_bank_service import _memories_api
+
+        mem_api = _memories_api(get_api_client())
+        await mem_api.generate(
+            name=f"reasoningEngines/{agent_engine_id}",
+            direct_memories_source={
+                "direct_memories": [
+                    {
+                        "fact": fact,
+                        "topics": [{"custom_memory_topic_label": "k8s_incident_findings"}],
+                    }
+                ]
+            },
+            scope={
+                "app_name": session.app_name,
+                "user_id": session.user_id,
+            },
+        )
+    except Exception as exc:
+        logger.warning("Failed to persist structured finding to Vertex Memory Bank: %s", exc)
+    return None
+
+
+async def save_investigation_to_memory(callback_context: CallbackContext) -> None:
+    """Persist completed investigations to ADK Memory Bank after each agent turn."""
+    session = getattr(callback_context, "session", None)
+    events = getattr(session, "events", None)
+    if events is not None and len(events) == 0:
+        return None
+    try:
+        await callback_context.add_session_to_memory()
+    except ValueError:
+        logger.debug("Skipping memory save: no memory service configured for runner.")
+    except Exception as exc:
+        logger.warning("Failed to save session to memory: %s", exc)
+
+    state = getattr(callback_context, "state", None)
+    pending_fact = state.get(_PENDING_MEMORY_KEY) if state is not None else None
+    if pending_fact:
+        state[_PENDING_MEMORY_KEY] = ""
+        await _persist_direct_memory_fact(callback_context, str(pending_fact))
+    return None
+
+
 def create_adk_agent(model: str | None = None) -> LlmAgent:
     """Create the ADK LlmAgent instance used by `agents-cli` and `adk`."""
     mcp_toolset = create_k8s_mcp_toolset()
@@ -348,6 +440,8 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
     }
 
     tools: list[Any] = [
+        PreloadMemoryTool(),
+        load_memory_tool,
         load_logs_from_path,
         load_logs_from_text,
         summarize_logs,
@@ -379,5 +473,6 @@ def create_adk_agent(model: str | None = None) -> LlmAgent:
         description="Investigates Kubernetes logs and live cluster state to produce root-cause analysis backed by verbatim evidence.",
         instruction=ADK_INSTRUCTION,
         after_tool_callback=_record_tool_signal,
+        after_agent_callback=save_investigation_to_memory,
         tools=tools,
     )
