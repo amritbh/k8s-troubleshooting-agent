@@ -1,4 +1,4 @@
-# Next Phase Plan: Agent Identity with SPIFFE (Chapter 7)
+# Next Phase Plan: Agent Identity with SPIFFE
 
 With **MCP** (`k8s-mcp-server`) and **Vertex AI Memory Bank** active in production, `k8s-investigator` can inspect our GKE cluster (`k8s-agent-cluster`) and recall prior incidents across sessions. The next production hardening milestone gives our agent its own verifiable **SPIFFE ID** via Gemini Enterprise Agent Platform (`--agent-identity`) and forwards that identity to GKE via Kubernetes user impersonation (`Impersonate-User`).
 
