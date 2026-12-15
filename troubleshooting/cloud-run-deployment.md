@@ -231,3 +231,22 @@ gcloud run services remove-iam-policy-binding k8s-investigator \
   --member="allUsers" \
   --role="roles/run.invoker"
 ```
+
+---
+
+## 8. Billing Usage & `$300` Credit Breakdown
+
+Observed usage across local development, multi-turn synthesis, LLM-as-judge evaluations, Agent Runtime, and Cloud Run deployments on billing account `015B8D-7D23A5-80F8E3` (Dec 13 to Dec 14, 2026):
+
+- **Remaining Trial Credit**: **`$287.22` / `$300.00`** (`96%` remaining, `$12.78` posted against credit so far).
+- **Period Subtotal (Actual + Live Unposted)**: `$11.35` actual + `~$3.31` live = **`~$14.67`**.
+- **Top Cost Drivers (SKU Breakdown)**:
+  - Vertex AI Gemini 3.5 Flash (Input `$5.89`, Output `$4.01`, Input Caching `$1.46`) from evaluation runs and trace generation
+  - Vertex AI Gemini 3.8 Flash (Input `~$1.78`, Output `~$1.43`, Input Caching `~$0.01`)
+  - Cloud Run `us-east1` instance-based CPU (`~$0.06`) and memory (`~$0.03`)
+
+![Welcome credit showing $287.22 remaining out of $300.00](images/26-billing-credits-remaining.jpg)
+
+![Billing Reports summary showing $11.35 actual plus $3.31 live costs](images/27-billing-reports-summary.jpg)
+
+![Live costs by SKU across Vertex AI Gemini 3.5/3.8 Flash and Cloud Run](images/28-billing-live-costs-by-sku.jpg)
