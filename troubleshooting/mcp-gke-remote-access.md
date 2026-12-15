@@ -176,4 +176,12 @@ You do not need to enter the MCP URL or bearer token in the Playground UI. Becau
    - `"Inspect our live Kubernetes cluster: check node health and conditions, and list all pods in namespaces k8s-investigator and k8s-mcp."`
    - `"Check for any Warning events in the last hour across all namespaces and inspect k8s-mcp-server pod details and logs."`
    - `"Fetch the latest logs from pod k8s-mcp-server-7f4bb48487-5th2w in namespace k8s-mcp."`
-4. Watch the Playground event/trace timeline execute `get_nodes_info`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, and `fetch_pod_logs` remotely over MCP and return the investigation summary.
+4. Watch the Playground event/trace timeline execute `get_nodes_info`, `get_cluster_pods`, `get_pod_details`, `get_k8s_events`, and `fetch_pod_logs` remotely over MCP and return the investigation summary:
+
+![Playground setup steps summarizing Secret Manager MCP token and live cluster prompts](images/67-mcp-playground-instructions.jpg)
+
+![Vertex AI Playground executing remote get_nodes_info, get_cluster_pods, and get_k8s_events calls over MCP](images/68-mcp-playground-tool-calls.jpg)
+
+![Playground displaying live GKE Autopilot Cluster Node Health and Conditions](images/69-mcp-playground-node-health.jpg)
+
+![Gemini Platform Playground listing live k8s-mcp-server pod status and startup events](images/70-mcp-playground-mcp-pods.jpg)
