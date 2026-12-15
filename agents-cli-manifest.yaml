@@ -5,4 +5,4 @@ base_template: adk_python
 framework: google-adk
 acli_version: 1.18.0
 create_params:
-  deployment_target: gke
+  deployment_target: agent_runtime
