@@ -16,3 +16,5 @@ build/
 **/.terraform/
 *.tfstate
 *.tfstate.*
+*.auto.tfvars
+*.local.tfvars

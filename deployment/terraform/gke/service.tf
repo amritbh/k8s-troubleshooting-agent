@@ -147,7 +147,9 @@ resource "kubernetes_service_v1" "app" {
     } : {}
   }
   spec {
-    type = "LoadBalancer"
+    type                        = "LoadBalancer"
+    load_balancer_source_ranges = length(var.load_balancer_source_ranges) > 0 ? var.load_balancer_source_ranges : null
+    external_traffic_policy     = length(var.load_balancer_source_ranges) > 0 ? "Local" : "Cluster"
     port {
       port        = 8080
       target_port = 8080

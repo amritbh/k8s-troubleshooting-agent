@@ -254,3 +254,50 @@ curl -sf http://35.229.127.108:8080/a2a/app/.well-known/agent-card.json
 Opening `http://35.229.127.108:8080/dev-ui/` in a browser loads the ADK Web UI directly over the External LoadBalancer, ready for interactive Kubernetes cluster and log investigations:
 
 ![Live ADK Web UI reachable directly at http://35.229.127.108:8080/dev-ui/](images/57-gke-adk-dev-ui-public.jpg)
+
+---
+
+## 8. Locking Down Public Endpoints to Your IP Only
+
+When exposing GKE or Cloud Run publicly, restrict access at both Layer 4 (GCP LoadBalancer firewall) and Layer 7 (`ALLOWED_CIDRS` middleware) without committing your personal IP to git (`*.auto.tfvars` is ignored in `.gitignore`):
+
+```bash
+export MY_IPV4="$(curl -sS -4 https://checkip.amazonaws.com)"
+export MY_IPV6="$(curl -sS -6 --max-time 3 https://api64.ipify.org 2>/dev/null || true)"
+```
+
+### 1. GKE LoadBalancer (L4 Firewall + L7 Middleware)
+
+Setting `load_balancer_source_ranges` in [deployment/terraform/gke/service.tf](../deployment/terraform/gke/service.tf) configures the GCP L4 firewall rule for the LoadBalancer and automatically switches `external_traffic_policy` from `Cluster` to `Local` so kube-proxy preserves the true client source IP all the way to the FastAPI pods:
+
+```bash
+cat <<EOF > deployment/terraform/gke/local.auto.tfvars
+load_balancer_source_ranges = ["${MY_IPV4}/32"]
+allowed_cidrs               = "${MY_IPV4}/32,127.0.0.1/32"
+EOF
+
+terraform -chdir=deployment/terraform/gke apply -auto-approve \
+  -var="project_id=<your-gcp-project-id>" \
+  -target=kubernetes_service_v1.app
+
+kubectl set env deployment/k8s-investigator \
+  "ALLOWED_CIDRS=${MY_IPV4}/32,127.0.0.1/32" -n k8s-investigator
+```
+
+*(Note: `127.0.0.1/32` keeps `kubectl port-forward` working while blocking all external IPs other than `${MY_IPV4}/32`.)*
+
+### 2. Cloud Run (L7 CIDR Middleware)
+
+Restrict the public Cloud Run URL (`ALLOWED_CIDRS`) to your IPv4 (and IPv6 if your client connects dual-stack; Cloud Run sets `X-Forwarded-For` to the client's IP):
+
+```bash
+CIDR_LIST="${MY_IPV4}/32${MY_IPV6:+,${MY_IPV6}/128}"
+gcloud run services update k8s-investigator \
+  --region=us-east1 \
+  --project="<your-gcp-project-id>" \
+  --update-env-vars="^@^ALLOWED_CIDRS=${CIDR_LIST}"
+```
+
+### 3. Agent Runtime (IAM Only)
+
+Managed Agent Runtime (`reasoningEngines`) is not exposed on an unauthenticated public URL and requires a valid Google Cloud IAM OAuth token (`Authorization: Bearer ...`).
