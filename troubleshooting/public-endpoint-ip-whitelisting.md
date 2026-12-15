@@ -53,10 +53,14 @@ kubectl set env deployment/k8s-investigator \
 
 ### Cloud Run (`https://k8s-investigator-...us-east1.run.app`)
 
-Cloud Run accepts both IPv4 and IPv6 connections. Include both your IPv4 `/32` and IPv6 `/128` (when present) in `ALLOWED_CIDRS`:
+Cloud Run accepts both IPv4 and IPv6 connections. Include both your IPv4 `/32` and IPv6 `/128` (when present) in `ALLOWED_CIDRS` and persist it locally in gitignored `deployment/terraform/cloud_run/local.auto.tfvars`:
 
 ```bash
 CIDR_LIST="${MY_IPV4}/32${MY_IPV6:+,${MY_IPV6}/128}"
+cat <<EOF > deployment/terraform/cloud_run/local.auto.tfvars
+allowed_cidrs = "${CIDR_LIST}"
+EOF
+
 gcloud run services update k8s-investigator \
   --region=us-east1 \
   --project="<your-gcp-project-id>" \

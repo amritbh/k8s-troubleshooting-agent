@@ -177,12 +177,14 @@ unset GEMINI_API_KEY GOOGLE_API_KEY
 # 1. Deploy to managed Vertex AI Agent Runtime
 agents-cli deploy -d agent_runtime --project k8s-investigation-agent-517622
 
-# 2. Deploy to Cloud Run (public demo with ALLOWED_CIDRS='*')
+# 2. Deploy to Cloud Run (public demo with ALLOWED_CIDRS='*', or restrict to your IP)
 agents-cli deploy -d cloud_run --project k8s-investigation-agent-517622 --env-vars ALLOWED_CIDRS='*'
 
 # 3. Deploy to Private GKE Autopilot (k8s-agent-cluster)
 agents-cli deploy -d gke --project k8s-investigation-agent-517622 --cluster-name k8s-agent-cluster --env-vars ALLOWED_CIDRS='*'
 ```
+
+> To lock down all public endpoints (GKE External LoadBalancer + Cloud Run URL) so only your IP can access them, follow [troubleshooting/public-endpoint-ip-whitelisting.md](troubleshooting/public-endpoint-ip-whitelisting.md).
 
 ### Benefits & When to Choose Each Target
 
