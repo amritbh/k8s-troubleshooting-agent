@@ -12,132 +12,356 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# VPC Network
+resource "google_compute_network" "gke_network" {
+  name                    = "${var.project_name}-network"
+  project                 = var.project_id
+  auto_create_subnetworks = false
 
-resource "google_cloud_run_v2_service" "app" {
-  provider = google-beta
-  name                = var.project_name
-  location            = var.region
-  project             = var.project_id
+  depends_on = [resource.google_project_service.services]
+}
+
+# Subnet for GKE cluster
+resource "google_compute_subnetwork" "gke_subnet" {
+  name          = "${var.project_name}-subnet"
+  project       = var.project_id
+  region        = var.region
+  network       = google_compute_network.gke_network.id
+  ip_cidr_range = "10.0.0.0/20"
+}
+
+# Firewall rule to allow internal traffic (metrics-server, pod-to-pod, etc.)
+resource "google_compute_firewall" "allow_internal" {
+  name    = "${var.project_name}-allow-internal"
+  network = google_compute_network.gke_network.name
+  project = var.project_id
+
+  allow {
+    protocol = "tcp"
+  }
+  allow {
+    protocol = "udp"
+  }
+  allow {
+    protocol = "icmp"
+  }
+
+  source_ranges = ["10.0.0.0/8"]
+}
+
+# GKE Autopilot Cluster
+resource "google_container_cluster" "app" {
+  name     = var.gke_cluster_name
+  location = var.region
+  project  = var.project_id
+
+  network    = google_compute_network.gke_network.name
+  subnetwork = google_compute_subnetwork.gke_subnet.name
+
+  # Enable Autopilot mode
+  enable_autopilot = true
+
+  # Use private nodes (no external IPs) for security and org policy compliance
+  private_cluster_config {
+    enable_private_nodes    = true
+    enable_private_endpoint = false
+  }
+
+  ip_allocation_policy {
+    # Let GKE auto-assign secondary ranges for pods and services
+  }
+
   deletion_protection = false
-  ingress             = "INGRESS_TRAFFIC_ALL"
-  labels = {
-    "created-by"                  = "agents-cli"
-  }
-
-  template {
-    containers {
-      image = "us-docker.pkg.dev/cloudrun/container/hello"
-
-      env {
-        name  = "APP_URL"
-        value = "https://${var.project_name}-${data.google_project.project.number}.${var.region}.run.app"
-      }
-
-      env {
-        name  = "GOOGLE_CLOUD_PROJECT"
-        value = var.project_id
-      }
-
-      env {
-        name  = "GOOGLE_CLOUD_LOCATION"
-        value = "global"
-      }
-
-      env {
-        name  = "GOOGLE_GENAI_USE_ENTERPRISE"
-        value = "True"
-      }
-
-      resources {
-        limits = {
-          cpu    = "1"
-          memory = "4Gi"
-        }
-      }
-
-      env {
-        name  = "LOGS_BUCKET_NAME"
-        value = google_storage_bucket.logs_data_bucket.name
-      }
-
-      env {
-        name  = "OTEL_SERVICE_NAME"
-        value = "k8s-investigator"
-      }
-
-      env {
-        name  = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
-        value = "NO_CONTENT"
-      }
-
-      env {
-        name  = "ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"
-        value = "false"
-      }
-
-      env {
-        name  = "OTEL_SEMCONV_STABILITY_OPT_IN"
-        value = "gen_ai_latest_experimental"
-      }
-
-      env {
-        name  = "OTEL_INSTRUMENTATION_GENAI_UPLOAD_FORMAT"
-        value = "jsonl"
-      }
-
-      env {
-        name  = "OTEL_INSTRUMENTATION_GENAI_COMPLETION_HOOK"
-        value = "upload"
-      }
-
-      env {
-        name  = "ALLOWED_CIDRS"
-        value = var.allowed_cidrs
-      }
-
-      env {
-        name  = "OTEL_INSTRUMENTATION_GENAI_UPLOAD_BASE_PATH"
-        value = "gs://${google_storage_bucket.logs_data_bucket.name}/completions"
-      }
-    }
-
-    vpc_access {
-      network_interfaces {
-        network    = google_compute_network.prod_vpc.name
-        subnetwork = google_compute_subnetwork.egress_subnet.name
-      }
-      egress = "ALL_TRAFFIC"
-    }
-
-    service_account = google_service_account.app_sa.email
-    max_instance_request_concurrency = 8
-
-    scaling {
-      min_instance_count = 1
-      max_instance_count = 10
-    }
-
-    session_affinity = true
-  }
-
-  traffic {
-    type    = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
-    percent = 100
-  }
-
-  # Deploys replace the image outside Terraform (e.g., CI/CD pipelines), and
-  # `agents-cli deploy --agent-identity` sets the workload identity. Prevent
-  # both from being overwritten by Terraform.
-  lifecycle {
-    ignore_changes = [
-      template[0].containers[0].image,
-      template[0].workload_identity_config,
-    ]
-  }
 
   # Make dependencies conditional to avoid errors.
   depends_on = [
     resource.google_project_service.services,
-    resource.google_compute_router_nat.cloud_nat,
   ]
+}
+
+# Cloud Router for NAT gateway
+resource "google_compute_router" "router" {
+  name    = "${var.project_name}-router"
+  project = var.project_id
+  region  = var.region
+  network = google_compute_network.gke_network.id
+}
+
+# Cloud NAT for private GKE nodes to access the internet
+resource "google_compute_router_nat" "nat" {
+  name                               = "${var.project_name}-nat"
+  project                            = var.project_id
+  router                             = google_compute_router.router.name
+  region                             = var.region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+}
+
+# Artifact Registry for container images
+resource "google_artifact_registry_repository" "docker_repo" {
+  location      = var.region
+  repository_id = var.project_name
+  format        = "DOCKER"
+  project       = var.project_id
+
+  depends_on = [resource.google_project_service.services]
+}
+
+# Allow GKE Kubernetes ServiceAccount to impersonate the application GCP SA via Workload Identity
+resource "google_service_account_iam_member" "workload_identity_binding" {
+  service_account_id = google_service_account.app_sa.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${var.project_id}.svc.id.goog[${var.project_name}/${var.project_name}]"
+
+  depends_on = [google_container_cluster.app]
+}
+
+# --- Kubernetes Resources (managed by Terraform) ---
+
+resource "kubernetes_namespace_v1" "app" {
+  metadata {
+    name = var.project_name
+  }
+  depends_on = [google_container_cluster.app]
+}
+
+resource "kubernetes_service_account_v1" "app" {
+  metadata {
+    name      = var.project_name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+    annotations = {
+      "iam.gke.io/gcp-service-account" = "${var.project_name}-app@${var.project_id}.iam.gserviceaccount.com"
+    }
+  }
+}
+
+resource "kubernetes_service_v1" "app" {
+  metadata {
+    name      = var.project_name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+    labels = {
+      app = var.project_name
+    }
+    annotations = var.internal_load_balancer ? {
+      "cloud.google.com/load-balancer-type" = "Internal"
+    } : {}
+  }
+  spec {
+    type = "LoadBalancer"
+    port {
+      port        = 8080
+      target_port = 8080
+      protocol    = "TCP"
+    }
+    selector = {
+      app = var.project_name
+    }
+  }
+}
+
+resource "kubernetes_horizontal_pod_autoscaler_v2" "app" {
+  metadata {
+    name      = var.project_name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+    labels = {
+      app = var.project_name
+    }
+  }
+  spec {
+    scale_target_ref {
+      api_version = "apps/v1"
+      kind        = "Deployment"
+      name        = var.project_name
+    }
+    min_replicas = 2
+    max_replicas = 10
+    metric {
+      type = "Resource"
+      resource {
+        name = "cpu"
+        target {
+          type                = "Utilization"
+          average_utilization = 70
+        }
+      }
+    }
+  }
+}
+
+resource "kubernetes_pod_disruption_budget_v1" "app" {
+  metadata {
+    name      = var.project_name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+    labels = {
+      app = var.project_name
+    }
+  }
+  spec {
+    min_available = 1
+    selector {
+      match_labels = {
+        app = var.project_name
+      }
+    }
+  }
+}
+
+resource "kubernetes_deployment_v1" "app" {
+  metadata {
+    name      = var.project_name
+    namespace = kubernetes_namespace_v1.app.metadata[0].name
+    labels = {
+      app = var.project_name
+    }
+  }
+
+  spec {
+    selector {
+      match_labels = {
+        app = var.project_name
+      }
+    }
+
+    template {
+      metadata {
+        labels = {
+          app = var.project_name
+        }
+      }
+
+      spec {
+        # A streaming request can stay open for minutes; the 30s default would
+        # SIGKILL it mid-response on any rollout or scale-down.
+        termination_grace_period_seconds = 600
+
+        service_account_name = kubernetes_service_account_v1.app.metadata[0].name
+
+        container {
+          name  = var.project_name
+          image = "us-docker.pkg.dev/cloudrun/container/hello"
+
+          port {
+            container_port = 8080
+            protocol       = "TCP"
+          }
+
+          env {
+            name  = "LOGS_BUCKET_NAME"
+            value = google_storage_bucket.logs_data_bucket.name
+          }
+
+          env {
+            name  = "OTEL_SERVICE_NAME"
+            value = "k8s-investigator"
+          }
+
+          # Prompt/response content capture, off by default. Go: set "true" to log
+          # content to OTLP log events for the completions view. Python: content goes
+          # to GCS via the completion hook, so NO_CONTENT.
+          env {
+            name  = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
+            value = "NO_CONTENT"
+          }
+
+          env {
+            name  = "ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"
+            value = "false"
+          }
+
+          env {
+            name  = "OTEL_SEMCONV_STABILITY_OPT_IN"
+            value = "gen_ai_latest_experimental"
+          }
+
+          env {
+            name  = "OTEL_INSTRUMENTATION_GENAI_UPLOAD_FORMAT"
+            value = "jsonl"
+          }
+
+          env {
+            name  = "OTEL_INSTRUMENTATION_GENAI_COMPLETION_HOOK"
+            value = "upload"
+          }
+
+          env {
+            name  = "OTEL_INSTRUMENTATION_GENAI_UPLOAD_BASE_PATH"
+            value = "gs://${google_storage_bucket.logs_data_bucket.name}/completions"
+          }
+          env {
+            name  = "GOOGLE_CLOUD_PROJECT"
+            value = var.project_id
+          }
+
+          env {
+            name  = "GOOGLE_CLOUD_LOCATION"
+            value = "global"
+          }
+
+          env {
+            name  = "GOOGLE_GENAI_USE_ENTERPRISE"
+            value = "True"
+          }
+
+          env {
+            name  = "ALLOWED_CIDRS"
+            value = var.allowed_cidrs
+          }
+
+          resources {
+            requests = {
+              cpu    = "0.5"
+              memory = "1Gi"
+            }
+            limits = {
+              cpu    = "1"
+              memory = "2Gi"
+            }
+          }
+
+          startup_probe {
+            tcp_socket {
+              port = 8080
+            }
+            initial_delay_seconds = 10
+            period_seconds        = 10
+            failure_threshold     = 18
+          }
+
+          readiness_probe {
+            tcp_socket {
+              port = 8080
+            }
+            initial_delay_seconds = 15
+            period_seconds        = 10
+          }
+
+          liveness_probe {
+            tcp_socket {
+              port = 8080
+            }
+            initial_delay_seconds = 15
+            period_seconds        = 20
+          }
+
+          # Hold the pod in Terminating while the EndpointSlice removal reaches
+          # every kube-proxy, so no new request lands on it before SIGTERM.
+          lifecycle {
+            pre_stop {
+              exec {
+                command = ["sleep", "10"]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      spec[0].template[0].spec[0].container[0].image,
+    ]
+  }
+
+  depends_on = [kubernetes_namespace_v1.app]
 }

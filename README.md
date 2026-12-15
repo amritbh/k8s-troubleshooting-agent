@@ -141,7 +141,11 @@ print(render_markdown(report))
 
 ```bash
 # Unit & CLI tests
-uv run pytest -v
+uv run pytest tests/unit tests/test_*.py -v
+
+# Full integration suite (ADK SSE, A2A, Agent Card, Reasoning Engine routes)
+unset GEMINI_API_KEY GOOGLE_API_KEY
+uv run pytest tests/unit tests/integration -v
 
 # LLM-as-judge evaluation with agents-cli
 # (Update judge_model project ID in tests/eval/eval_config.yaml to match your GCP project)
@@ -149,4 +153,104 @@ agents-cli eval run \
   --dataset tests/eval/datasets/basic-dataset.json \
   --config tests/eval/eval_config.yaml \
   --region global
+```
+
+## Production Deployment Targets (`agent_runtime` vs `cloud_run` vs `gke`)
+
+This repository supports all three `agents-cli` production deployment targets from a single codebase ([app/fast_api_app.py](app/fast_api_app.py) + [Dockerfile](Dockerfile)) with side-by-side Terraform configs in [deployment/terraform/](deployment/terraform/README.md):
+
+| Dimension | Agent Runtime (`agent_runtime`) | Cloud Run (`cloud_run`) | GKE Autopilot (`gke`) |
+| --- | --- | --- | --- |
+| **Control Plane** | Fully managed Vertex AI / Gemini Platform | Managed serverless containers | Private GKE Autopilot Kubernetes cluster (`k8s-agent-cluster`) |
+| **Endpoint & UI** | `:streamQuery`, Vertex AI Console Playground, Dashboard & Sessions | Public or IAM HTTPS URL, `/run_sse`, `/a2a/app/`, `/dev-ui/` | Cluster `LoadBalancer` IP / Ingress / `kubectl port-forward` |
+| **Scaling & Billing** | Platform autoscaling (`0..10`), pay per session/compute | Request or instance autoscaling (`0..10`), fast cold starts | Kubernetes HPA (`2..10` pods) + VPA + Autopilot node auto-provisioning + PDB |
+| **Networking** | Managed runtime (optional PSC attachment for private VPC) | Direct VPC egress (`k8s-agent-prod-vpc`) + Cloud NAT + `ALLOWED_CIDRS` | Private VPC (`k8s-investigator-network`), private nodes, internal firewall & Cloud NAT |
+| **Identity & Access** | Cloud IAM + Vertex AI Reasoning Engine Service Agent (upgradeable to SPIFFE Agent Identity) | Cloud IAM (`roles/run.invoker`) or public + `ALLOWED_CIDRS` IP allowlist | GKE Workload Identity (`iam.gke.io/gcp-service-account`), zero static keys |
+| **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/single-project/](deployment/terraform/single-project/) |
+| **Runbook** | [troubleshooting/agent-runtime-deployment.md](troubleshooting/agent-runtime-deployment.md) | [troubleshooting/cloud-run-deployment.md](troubleshooting/cloud-run-deployment.md) | [troubleshooting/gke-deployment.md](troubleshooting/gke-deployment.md) |
+
+### Usage Commands
+
+```bash
+unset GEMINI_API_KEY GOOGLE_API_KEY
+
+# 1. Deploy to managed Vertex AI Agent Runtime
+agents-cli deploy -d agent_runtime --project k8s-investigation-agent-517622
+
+# 2. Deploy to Cloud Run (public demo with ALLOWED_CIDRS='*')
+agents-cli deploy -d cloud_run --project k8s-investigation-agent-517622 --env-vars ALLOWED_CIDRS='*'
+
+# 3. Deploy to Private GKE Autopilot (k8s-agent-cluster)
+agents-cli deploy -d gke --project k8s-investigation-agent-517622 --cluster-name k8s-agent-cluster --env-vars ALLOWED_CIDRS='*'
+```
+
+### Benefits & When to Choose Each Target
+
+1. **Agent Runtime (`agent_runtime`)**
+   - **Benefits**: Zero container orchestration or ingress management, native **Gemini Platform Playground**, built-in `VertexAiSessionService`, and out-of-the-box OpenTelemetry token/latency dashboards.
+   - **Best use cases**: Fast path to production for Vertex AI / Gemini Enterprise teams, internal SRE chat bots, and managed multi-turn agent sessions without maintaining Kubernetes or VPC ingress.
+2. **Cloud Run (`cloud_run`)**
+   - **Benefits**: Scale-to-zero HTTP service with fast rollouts (`gcloud run deploy`), full control over custom VPC egress (`k8s-agent-prod-vpc`), Cloud NAT, IAM or public URLs, and app-layer `ALLOWED_CIDRS` filtering.
+   - **Best use cases**: Public demos, webhook-driven alert responders (PagerDuty / Slack / Alertmanager), or API services that need predictable serverless scaling and custom VPC egress.
+3. **GKE Autopilot (`gke`)**
+   - **Benefits**: Full Kubernetes control (HPA, VPA, PodDisruptionBudgets, node auto-provisioning, internal/external LoadBalancers, Ingress/Gateway) with private nodes and keyless **Workload Identity**, plus direct in-VPC reachability to neighboring cluster workloads.
+   - **Best use cases**: Platform teams running agents inside existing Kubernetes estates, high-concurrency workloads needing custom pod scheduling/networking policies, or live in-cluster troubleshooting alongside production microservices.
+
+## Cleanup & Teardown (Stop Billing Charges)
+
+Once you finish testing, remove any deployed cloud and local resources so you do not keep paying hourly charges (especially Cloud NAT gateways and GKE clusters):
+
+```bash
+export PROJECT_ID="<your-gcp-project-id>"
+export REGION="us-east1"
+```
+
+### 1. Delete Agent Runtime Deployment
+
+Delete the Reasoning Engine from **Cloud Console -> Gemini Platform -> Agents -> Deployments** (three-dots menu -> **Delete**), or via REST (`?force=true` also deletes child sessions):
+
+```bash
+export ENGINE_PATH="projects/<project-number>/locations/${REGION}/reasoningEngines/<engine-id>"
+curl -sS -X DELETE \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://${REGION}-aiplatform.googleapis.com/v1/${ENGINE_PATH}?force=true"
+```
+
+### 2. Delete Cloud Run Service, Custom VPC & Cloud NAT
+
+```bash
+# Delete the Cloud Run service
+gcloud run services delete k8s-investigator --region="$REGION" --project="$PROJECT_ID"
+
+# Delete Cloud NAT, Cloud Router, subnet, and VPC in order
+gcloud compute routers nats delete k8s-agent-nat --router=k8s-agent-router --region="$REGION" --project="$PROJECT_ID"
+gcloud compute routers delete k8s-agent-router --region="$REGION" --project="$PROJECT_ID"
+gcloud compute networks subnets delete k8s-agent-egress-subnet --region="$REGION" --project="$PROJECT_ID"
+gcloud compute networks delete k8s-agent-prod-vpc --project="$PROJECT_ID"
+
+# Optional: remove Cloud Run source build Artifact Registry repo
+gcloud artifacts repositories delete cloud-run-source-deploy --location="$REGION" --project="$PROJECT_ID"
+```
+
+### 3. Delete GKE Cluster & Terraform Resources
+
+```bash
+# Destroy GKE Autopilot cluster, VPC, NAT, Artifact Registry, IAM, and K8s resources
+terraform -chdir=deployment/terraform/single-project destroy -var="project_id=$PROJECT_ID"
+```
+
+*(If you ran `terraform apply` inside `deployment/terraform/cloud_run/` or `deployment/terraform/agent_runtime/`, run `terraform -chdir=... destroy -var="project_id=$PROJECT_ID"` there as well.)*
+
+### 4. Delete Local `kind` Cluster
+
+```bash
+kind delete cluster --name demo-cluster
+```
+
+### 5. Full Demo Cleanup (Optional)
+
+If you created a dedicated GCP project solely for this walkthrough, deleting the project removes all remaining logs, buckets, images, and APIs in one step:
+
+```bash
+gcloud projects delete "$PROJECT_ID"
 ```

@@ -13,3 +13,6 @@ artifacts/
 dist/
 build/
 *.egg-info/
+**/.terraform/
+*.tfstate
+*.tfstate.*

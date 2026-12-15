@@ -35,40 +35,22 @@ variable "telemetry_logs_filter" {
   default     = "labels.service_name=\"k8s-investigator\" labels.type=\"agent_telemetry\""
 }
 
+variable "gke_cluster_name" {
+  type        = string
+  description = "Private GKE Autopilot cluster name."
+  default     = "k8s-agent-cluster"
+}
+
 variable "allowed_cidrs" {
   type        = string
   description = "Comma-separated CIDR allowlist or '*' for public access."
   default     = "*"
 }
 
-variable "vpc_name" {
-  type        = string
-  description = "Custom VPC network name for Cloud Run Direct VPC egress."
-  default     = "k8s-agent-prod-vpc"
-}
-
-variable "egress_subnet_name" {
-  type        = string
-  description = "Private egress subnet name inside the VPC."
-  default     = "k8s-agent-egress-subnet"
-}
-
-variable "egress_subnet_cidr" {
-  type        = string
-  description = "CIDR block for the private egress subnet."
-  default     = "10.10.0.0/24"
-}
-
-variable "cloud_router_name" {
-  type        = string
-  description = "Cloud Router name for Cloud NAT."
-  default     = "k8s-agent-router"
-}
-
-variable "cloud_nat_name" {
-  type        = string
-  description = "Cloud NAT gateway name."
-  default     = "k8s-agent-nat"
+variable "internal_load_balancer" {
+  type        = bool
+  description = "Set true for a VPC-internal LoadBalancer (default false exposes a public External LoadBalancer IP)."
+  default     = false
 }
 
 variable "app_sa_roles" {
