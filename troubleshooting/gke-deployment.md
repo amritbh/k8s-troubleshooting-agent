@@ -225,7 +225,19 @@ The pre-deploy Terraform plan summary and evaluation scorecard (all 3 eval cases
 
 ![Terraform plan summary and pre-deploy evaluation scores awaiting confirmation](images/51-gke-external-lb-plan-summary.jpg)
 
-Applying and re-deploying (`agents-cli deploy -d gke ...`) triggers Cloud Build `06da49ea-3dae-4f08-9050-481590994aac`, transitions `svc/k8s-investigator` to external IP `35.229.127.108:8080`, injects `APP_URL=http://35.229.127.108:8080`, and rolls out pods `k8s-investigator-5b6bc96788-4kxvr` and `k8s-investigator-5b6bc96788-mv2xh`:
+Applying and re-deploying (`agents-cli deploy -d gke ...`) modifies `kubernetes_service_v1.app` in-place, triggers Cloud Build `06da49ea-3dae-4f08-9050-481590994aac`, transitions `svc/k8s-investigator` to external IP `35.229.127.108:8080`, injects `APP_URL=http://35.229.127.108:8080`, and rolls out pods `k8s-investigator-5b6bc96788-4kxvr` and `k8s-investigator-5b6bc96788-mv2xh`:
+
+![Terraform applying External LoadBalancer update and rolling out deployment](images/52-gke-external-lb-terraform-apply.jpg)
+
+In **Kubernetes Engine > Workloads > Replica Set details**, Revision 5 (`k8s-investigator-5b6bc96788`) shows `2 current / 2 desired` pods with **Exposing services** pointing to `Load balancer 35.229.127.108:8080`:
+
+![GKE ReplicaSet details showing 2 running pods exposed via external LoadBalancer 35.229.127.108:8080](images/53-gke-replicaset-external-lb.jpg)
+
+Under **Network Services > Load balancing**, Google Cloud provisions Target-pool Network Load Balancer `a334b4db488bd42e4b12420bdfc3d466` in `us-east1` with Frontend `TCP IPv4 35.229.127.108:8080` and healthy Autopilot node backends across `us-east1-c` and `us-east1-b`:
+
+![Google Cloud Network Load Balancer details showing frontend 35.229.127.108:8080 and healthy node backends](images/54-gcp-network-lb-details.jpg)
+
+Running `kubectl get svc,pods -n k8s-investigator`, fetching the public A2A AgentCard, and querying `agents-cli run --url http://35.229.127.108:8080 --mode a2a` confirms public end-to-end inference without `kubectl port-forward`:
 
 ```bash
 kubectl get svc,pods -n k8s-investigator
@@ -234,3 +246,11 @@ kubectl get svc,pods -n k8s-investigator
 curl -sf http://35.229.127.108:8080/a2a/app/.well-known/agent-card.json
 # {"name":"k8s_investigation_agent", ... "url":"http://35.229.127.108:8080/a2a/app" ...}
 ```
+
+![CLI rollout completion, kubectl external IP check, and live A2A query over public IP](images/55-gke-external-lb-cli-test.jpg)
+
+![Summary of External LoadBalancer build, APP_URL injection, and live A2A verification](images/56-gke-external-lb-verification-summary.jpg)
+
+Opening `http://35.229.127.108:8080/dev-ui/` in a browser loads the ADK Web UI directly over the External LoadBalancer, ready for interactive Kubernetes cluster and log investigations:
+
+![Live ADK Web UI reachable directly at http://35.229.127.108:8080/dev-ui/](images/57-gke-adk-dev-ui-public.jpg)
