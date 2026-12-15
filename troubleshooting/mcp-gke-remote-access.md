@@ -185,3 +185,7 @@ You do not need to enter the MCP URL or bearer token in the Playground UI. Becau
 ![Playground displaying live GKE Autopilot Cluster Node Health and Conditions](images/69-mcp-playground-node-health.jpg)
 
 ![Gemini Platform Playground listing live k8s-mcp-server pod status and startup events](images/70-mcp-playground-mcp-pods.jpg)
+
+Switching the Playground panel to **Traces** inspects OpenTelemetry spans across each remote MCP tool call (`MCP send tools/call get_nodes_info` at `48.51ms`, `MCP send tools/call get_cluster_pods` at `124.01ms` and `143.28ms` under Trace ID `958fc39f8f717baa741b216dea8a...`):
+
+![Playground Traces view showing OpenTelemetry spans and latencies for remote MCP tools/call requests](images/71-mcp-playground-otel-traces.jpg)
