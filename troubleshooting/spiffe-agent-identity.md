@@ -239,13 +239,38 @@ $ unset GEMINI_API_KEY GOOGLE_API_KEY && uv run pytest tests/unit tests/integrat
 ================== 36 passed, 56 warnings in 73.02s (0:01:13) ==================
 ```
 
-2. **Pre-deploy LLM-as-judge evaluation** (`agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2`):
+2. **LLM-as-judge evaluation (`agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2`)**:
 
 ```text
-case[0]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
-case[1]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
-case[2]: {'k8s_root_cause_and_evidence': 5.0, 'k8s_format_and_no_hallucination': 5.0, 'k8s_tool_trajectory_and_grounding': 5.0}
-Aggregate: 3/3 valid, 0 errors, mean_score: 5.0000, pass_rate: 1.0000 (RESULT: PASS)
+$ unset GEMINI_API_KEY GOOGLE_API_KEY && agents-cli eval run --config tests/eval/eval_config.yaml --region global --qps 2
+
+Evaluation Summary
+
+k8s_root_cause_and_evidence:
+  num_cases_total: 3
+  num_cases_valid: 3
+  num_cases_error: 0
+  mean_score: 5.0000
+  stdev_score: 0.0000
+  pass_rate: 1.0000
+
+k8s_format_and_no_hallucination:
+  num_cases_total: 3
+  num_cases_valid: 3
+  num_cases_error: 0
+  mean_score: 5.0000
+  stdev_score: 0.0000
+  pass_rate: 1.0000
+
+k8s_tool_trajectory_and_grounding:
+  num_cases_total: 3
+  num_cases_valid: 3
+  num_cases_error: 0
+  mean_score: 5.0000
+  stdev_score: 0.0000
+  pass_rate: 1.0000
+
+RESULT: PASS (k8s_root_cause_and_evidence 5.00 >= 3.50; k8s_format_and_no_hallucination 5.00 >= 3.50; k8s_tool_trajectory_and_grounding 5.00 >= 3.50)
 ```
 
 3. **Live Kubernetes RBAC verification (`kubectl auth can-i`)**:
@@ -304,35 +329,183 @@ After enabling `ADMIN_READ` + `DATA_READ` on `container.googleapis.com`, GKE **C
 
 ![GKE Cluster Logs showing data_access audit log attributed to Agent SPIFFE ID](images/93-spiffe-gke-audit-log-entry.png)
 
-#### Verified GKE Audit Log JSON & Filter Queries
+#### Trigger Live Cluster Investigation via REST (`:streamQuery`)
 
-Verified via `gcloud logging read`:
+Execute a live cluster check against the deployed **Agent Runtime** instance (`reasoningEngines/8474216490734714880`):
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "Content-Type: application/json" \
+  "https://us-east1-aiplatform.googleapis.com/v1/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880:streamQuery" \
+  -d '{
+    "class_method": "async_stream_query",
+    "input": {
+      "user_id": "spiffe-step6-verify",
+      "message": "Run a live cluster check on namespace default for failing nginx pods (check pod details, events, and node status) and summarize the root cause."
+    }
+  }'
+```
+
+Verified CLI trajectory and report summary returned from `:streamQuery`:
+
+```text
+TOOL_CALL: load_memory {'query': 'nginx failure default namespace'}
+TOOL_CALL: get_cluster_pods {'namespace': 'default'}
+TOOL_CALL: get_k8s_events {'namespace': 'default'}
+TOOL_CALL: get_nodes_info {}
+TOOL_CALL: get_pod_details {'pod_name': 'nginx-777d77594-skscq', 'namespace': 'default'}
+TOOL_CALL: fetch_pod_logs {'namespace': 'default', 'pod_name': 'nginx-777d77594-skscq'}
+TOOL_CALL: load_logs_from_text {'source_name': 'k8s-events-default-nginx', ...}
+TOOL_CALL: summarize_logs {}
+TOOL_CALL: detect_k8s_patterns {}
+TOOL_CALL: extract_timeline {}
+TOOL_CALL: format_incident_report {'incident_title': 'Pod Image Pull Failure (ImagePullBackOff) in default/nginx-777d77594-skscq', 'status_code': 'IMAGE_PULL_BACKOFF', 'severity': 'HIGH', 'confidence_percent': 100, ...}
+```
+
+#### Before vs. After Audit Log Comparison (CLI Output)
+
+Compare **Before** (shared Reasoning Engine service account and shared MCP ServiceAccount permissions) against **After** (agent SPIFFE ID in GKE Data Access logs and Vertex AI API logs):
+
+| Audit Layer | Before | After |
+| --- | --- | --- |
+| **GKE Kubernetes Audit Logs (`k8s_cluster`)** | `data_access` reads were not attributed per agent; `k8s-mcp-server` held direct `k8s-mcp-readonly` cluster permissions with no `authoritySelector` | Every read (`pods.list`, `nodes.list`, `pods.get`, `pods.log.get`) records `authoritySelector: "spiffe://..."` and `authorization.k8s.io/reason: RBAC: allowed by ClusterRoleBinding "k8s-mcp-readonly" ... to User "spiffe://..."` |
+| **Google Cloud API Audit Logs (`GenerateMemories`)** | `principalEmail: "service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com"` | `principalSubject: "principal://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"` |
+
+**1. Query GKE Kubernetes Audit Logs ("After" SPIFFE Impersonation)**:
+
+```bash
+gcloud logging read 'resource.type="k8s_cluster" AND resource.labels.cluster_name="k8s-agent-cluster" AND protoPayload.authenticationInfo.authoritySelector:"spiffe://agents.global"' \
+  --project=k8s-investigation-agent-517622 \
+  --limit=10 \
+  --freshness=15m \
+  --format='json(timestamp,logName,protoPayload.methodName,protoPayload.resourceName,protoPayload.authenticationInfo,labels."authorization.k8s.io/reason")'
+```
+
+Verified CLI output (triggered directly by the `:streamQuery` run above):
 
 ```json
-{
-  "labels": {
-    "authentication.kubernetes.io/credential-id": "JTI=168d84c8-0bf0-44c8-bd7a-cd7d09010533",
-    "authorization.k8s.io/decision": "allow",
-    "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+[
+  {
+    "labels": {
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+    },
+    "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+    "protoPayload": {
+      "authenticationInfo": {
+        "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+        "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+      },
+      "methodName": "io.k8s.core.v1.pods.log.get",
+      "resourceName": "core/v1/namespaces/default/pods/nginx-777d77594-skscq/log"
+    },
+    "timestamp": "2026-12-15T22:46:25.290001Z"
   },
-  "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+  {
+    "labels": {
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+    },
+    "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+    "protoPayload": {
+      "authenticationInfo": {
+        "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+        "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+      },
+      "methodName": "io.k8s.core.v1.pods.get",
+      "resourceName": "core/v1/namespaces/default/pods/nginx-777d77594-skscq"
+    },
+    "timestamp": "2026-12-15T22:46:25.251857Z"
+  },
+  {
+    "labels": {
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+    },
+    "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+    "protoPayload": {
+      "authenticationInfo": {
+        "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+        "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+      },
+      "methodName": "io.k8s.core.v1.nodes.list",
+      "resourceName": "core/v1/nodes"
+    },
+    "timestamp": "2026-12-15T22:46:22.734018Z"
+  },
+  {
+    "labels": {
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"k8s-mcp-readonly\" of ClusterRole \"k8s-mcp-readonly\" to User \"spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880\""
+    },
+    "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Fdata_access",
+    "protoPayload": {
+      "authenticationInfo": {
+        "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+        "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+      },
+      "methodName": "io.k8s.core.v1.pods.list",
+      "resourceName": "core/v1/namespaces/default/pods"
+    },
+    "timestamp": "2026-12-15T22:46:22.732842Z"
+  }
+]
+```
+
+**2. Query Google Cloud API Audit Logs ("Before" Shared SA vs. "After" SPIFFE Principal)**:
+
+```bash
+# BEFORE: historical Reasoning Engine shared service account
+gcloud logging read 'protoPayload.authenticationInfo.principalEmail="service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com"' \
+  --project=k8s-investigation-agent-517622 \
+  --limit=1 \
+  --freshness=7d \
+  --format='json(timestamp,logName,protoPayload.methodName,protoPayload.resourceName,protoPayload.authenticationInfo)'
+
+# AFTER: live Agent Runtime SPIFFE principal
+gcloud logging read 'protoPayload.authenticationInfo.principalSubject:"agents.global.org-626569433391.system.id.goog"' \
+  --project=k8s-investigation-agent-517622 \
+  --limit=1 \
+  --freshness=1h \
+  --format='json(timestamp,logName,protoPayload.methodName,protoPayload.resourceName,protoPayload.authenticationInfo)'
+```
+
+Verified Before vs. After output:
+
+```json
+// BEFORE (2026-12-15T06:15:11Z)
+{
+  "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Factivity",
   "protoPayload": {
     "authenticationInfo": {
-      "authoritySelector": "spiffe://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
-      "principalEmail": "system:serviceaccount:k8s-mcp:k8s-mcp-server"
+      "oauthInfo": {
+        "oauthClientId": "105073202046608478731"
+      },
+      "principalEmail": "service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com",
+      "principalSubject": "serviceAccount:service-791057061769@gcp-sa-aiplatform-re.iam.gserviceaccount.com"
     },
-    "authorizationInfo": [
-      {
-        "granted": true,
-        "permission": "io.k8s.core.v1.pods.get",
-        "resource": "core/v1/namespaces/default/pods/nginx-777d77594-skscq"
-      }
-    ],
-    "methodName": "io.k8s.core.v1.pods.get",
-    "resourceName": "core/v1/namespaces/default/pods/nginx-777d77594-skscq"
-  }
+    "methodName": "google.cloud.aiplatform.v1beta1.MemoryBankService.GenerateMemories",
+    "resourceName": "projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"
+  },
+  "timestamp": "2026-12-15T06:15:11.894885Z"
+}
+
+// AFTER (2026-12-15T22:47:00Z, during live SPIFFE investigation)
+{
+  "logName": "projects/k8s-investigation-agent-517622/logs/cloudaudit.googleapis.com%2Factivity",
+  "protoPayload": {
+    "authenticationInfo": {
+      "oauthInfo": {
+        "oauthClientId": "clientidmetadata.googleapis.com/agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"
+      },
+      "principalSubject": "principal://agents.global.org-626569433391.system.id.goog/resources/aiplatform/projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880",
+      "serviceAccountDelegationInfo": [{}]
+    },
+    "methodName": "google.cloud.aiplatform.v1beta1.MemoryBankService.GenerateMemories",
+    "resourceName": "projects/791057061769/locations/us-east1/reasoningEngines/8474216490734714880"
+  },
+  "timestamp": "2026-12-15T22:47:00.357861Z"
 }
 ```
+
+#### Console & Logs Explorer Filter Queries
 
 - **GKE -> Clusters -> `k8s-agent-cluster` -> Logs -> Cluster Logs** search bar (avoids unrelated `system:gke-spiffe-controller` control-plane watch logs):
   ```text
