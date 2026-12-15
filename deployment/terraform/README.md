@@ -4,7 +4,7 @@ This repository keeps Terraform configurations for all three `agents-cli` produc
 
 - **[agent_runtime/](agent_runtime/)**: Managed Vertex AI Agent Runtime (`reasoning_engine`) infrastructure.
 - **[cloud_run/](cloud_run/)**: Cloud Run service + custom VPC (`k8s-agent-prod-vpc`), Private Google Access subnet, Cloud NAT (`k8s-agent-nat`), Direct VPC egress, and `ALLOWED_CIDRS`.
-- **[gke/](gke/)** (with `single-project -> gke` symlink for `agents-cli` compatibility): GKE Autopilot cluster (`k8s-agent-cluster`), custom VPC (`k8s-investigator-network`), Cloud NAT, Artifact Registry, Workload Identity, HPA, PDB, and LoadBalancer Service.
+- **[gke/](gke/)**: GKE Autopilot cluster (`k8s-agent-cluster`), custom VPC (`k8s-investigator-network`), Cloud NAT, Artifact Registry, Workload Identity, HPA, PDB, and LoadBalancer Service.
 
 The unified container entrypoint in [app/fast_api_app.py](../../app/fast_api_app.py) serves ADK SSE (`/run_sse`), A2A (`/a2a/app/`), Reasoning Engine proxy routes (`/api/stream_reasoning_engine`), and `ALLOWED_CIDRS` middleware, so any target can be deployed directly:
 

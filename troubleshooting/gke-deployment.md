@@ -25,7 +25,7 @@ Terraform resources in [deployment/terraform/gke/service.tf](../deployment/terra
 All three deployment targets (`agent_runtime`, `cloud_run`, and `gke`) are preserved together in this repository instead of replacing one another:
 
 - [app/fast_api_app.py](../app/fast_api_app.py) includes ADK SSE, A2A, Reasoning Engine adapter routes (`app/app_utils/reasoning_engine_adapter.py`), and `ALLOWED_CIDRS` middleware (`app/app_utils/network.py`).
-- [deployment/terraform/README.md](../deployment/terraform/README.md) keeps `agent_runtime/`, `cloud_run/`, and `gke/` (with a `single-project -> gke` symlink for `agents-cli`) side-by-side, so you can deploy any target anytime with `agents-cli deploy -d <agent_runtime|cloud_run|gke>`.
+- [deployment/terraform/README.md](../deployment/terraform/README.md) keeps `agent_runtime/`, `cloud_run/`, and `gke/` Terraform configs side-by-side, so each target stays independent.
 
 Switch the manifest default to `gke` (keeping all three Terraform directories intact) and validate:
 
