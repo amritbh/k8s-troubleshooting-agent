@@ -30,6 +30,7 @@ locals {
     "telemetry.googleapis.com",
     "compute.googleapis.com",
     "container.googleapis.com",
+    "secretmanager.googleapis.com",
   ]
 }
 

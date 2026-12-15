@@ -21,3 +21,13 @@ output "gke_cluster_endpoint" {
   description = "GKE cluster endpoint"
   value       = google_container_cluster.app.endpoint
 }
+
+output "mcp_auth_secret_name" {
+  description = "Secret Manager secret holding the MCP server bearer token"
+  value       = google_secret_manager_secret.mcp_auth_token.secret_id
+}
+
+output "mcp_server_url" {
+  description = "Streamable HTTP MCP server endpoint exposed over the GKE LoadBalancer"
+  value       = try("http://${kubernetes_service_v1.mcp.status[0].load_balancer[0].ingress[0].ip}:8080/mcp", "")
+}
