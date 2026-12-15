@@ -89,6 +89,9 @@ Tested end-to-end against `projects/791057061769/locations/us-east1/reasoningEng
    - Fact: `"Raising the memory limit from 128Mi to 512Mi and setting GOMEMLIMIT=400MiB resolved the OOMKilled outage for the payment-api container in the checkout-prod namespace during a Stripe webhook batch flush on December 14, 2026."`
 3. **Session 2 (`8892365710580252672`)**: In a brand-new session for `user_id="sre-memory-demo"`, asked what previously caused `payment-service` in `checkout-prod` to crash and how it was fixed. The agent invoked `load_memory` and immediately recalled both the root cause (`OOMKilled` at `128Mi` during Stripe webhook batch flush) and the exact remediation (`128Mi` -> `512Mi`, `GOMEMLIMIT=400MiB`).
 
+![Live cross-session Memory Bank verification output](./images/75-memory-bank-live-cross-session-test.jpg)
+*End-to-end Memory Bank test against live Agent Runtime: Session 1 investigation report, async memory extraction (`memories/3964623975237025792`), and Session 2 cross-session recall.*
+
 Inspect persisted memories directly via REST or in the Cloud Console:
 
 ```bash
