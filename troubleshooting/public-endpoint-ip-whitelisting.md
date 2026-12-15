@@ -53,10 +53,15 @@ kubectl set env deployment/k8s-investigator \
 
 ### Cloud Run (`https://k8s-investigator-...us-east1.run.app`)
 
-Cloud Run accepts both IPv4 and IPv6 connections. Include both your IPv4 `/32` and IPv6 `/128` (when present) in `ALLOWED_CIDRS` and persist it locally in gitignored `deployment/terraform/cloud_run/local.auto.tfvars`:
+Cloud Run accepts both IPv4 and IPv6 connections. If your OS uses IPv6 privacy extensions (for example macOS rotating the lower 64 interface bits daily), whitelist your ISP IPv6 `/64` network prefix instead of a single ephemeral `/128` host address so you do not get locked out on rotation. Store the list in gitignored `deployment/terraform/cloud_run/local.auto.tfvars`:
 
 ```bash
-CIDR_LIST="${MY_IPV4}/32${MY_IPV6:+,${MY_IPV6}/128}"
+IPV6_PREFIX="$(python3 -c '
+import ipaddress, os
+ip = os.environ.get("MY_IPV6", "").strip()
+print(str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip else "")
+')"
+CIDR_LIST="${MY_IPV4}/32${IPV6_PREFIX:+,${IPV6_PREFIX}}"
 cat <<EOF > deployment/terraform/cloud_run/local.auto.tfvars
 allowed_cidrs = "${CIDR_LIST}"
 EOF
@@ -104,3 +109,38 @@ Selecting `k8s-investigator` lists the pushed container image digests (`307.7 MB
 Opening digest `sha256:8c84dc6f406dbdbdd2d067c229ed7fa500c165fdf5a2224bc930495cbc752f87` confirms the Docker manifest media type, repository (`k8s-investigator`), virtual size (`307.7 MB`), build timestamp (`Dec 14, 2026, 5:22:21 PM`), and `latest` tag currently running in GKE pods:
 
 ![Artifact Registry digest overview for latest k8s-investigator Docker image](images/61-artifact-registry-latest-digest-overview.jpg)
+
+---
+
+## 5. Troubleshooting: IPv6 Privacy Address Rotation (`403 Forbidden`)
+
+### Problem
+
+Opening Cloud Run (`/dev-ui/?app=app`) returned:
+
+```json
+{
+  "detail": "Forbidden: client IP outside ALLOWED_CIDRS",
+  "client_ip": "2601:1c0:847e:e38f:f980:8ce7:40dd:1946"
+}
+```
+
+macOS IPv6 privacy extensions rotated the lower 64 bits of the client address (within the same `/64` ISP prefix), so an earlier `/128` IPv6 allowlist entry no longer matched.
+
+![Cloud Run returning 403 Forbidden after IPv6 privacy address rotation](images/77-cloudrun-ipv6-403-allowed-cidrs.png)
+
+### Solution
+
+Replace the ephemeral IPv6 `/128` host entry with the `/64` network prefix in gitignored `deployment/terraform/cloud_run/local.auto.tfvars` and `ALLOWED_CIDRS` on Cloud Run (`^@^` delimiter preserves commas in `ALLOWED_CIDRS` during `gcloud run services update`), then verify `/dev-ui/` and `/a2a/app/.well-known/agent-card.json` return HTTP `200`:
+
+```bash
+MY_IPV4="$(curl -sS -4 https://checkip.amazonaws.com)"
+CIDR_LIST="${MY_IPV4}/32,2601:1c0:847e:e38f::/64"
+
+gcloud run services update k8s-investigator \
+  --region=us-east1 \
+  --project=k8s-investigation-agent-517622 \
+  --update-env-vars="^@^ALLOWED_CIDRS=${CIDR_LIST}"
+```
+
+![Cloud Run ADK Dev UI loading cleanly after allowing IPv6 /64 prefix](images/78-cloudrun-dev-ui-after-ipv6-cidr-fix.jpg)

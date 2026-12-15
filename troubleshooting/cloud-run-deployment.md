@@ -252,3 +252,62 @@ Observed usage across local development, multi-turn synthesis, LLM-as-judge eval
 ![Billing Reports summary showing $11.35 actual plus $3.31 live costs](images/27-billing-reports-summary.jpg)
 
 ![Live costs by SKU across Vertex AI Gemini 3.5/3.8 Flash and Cloud Run](images/28-billing-live-costs-by-sku.jpg)
+
+---
+
+## 9. Redeploying Cloud Run with GKE MCP + Vertex AI Memory Bank
+
+After adding remote GKE MCP tools (`k8s-mcp-server`) and Vertex AI Memory Bank integration in [services.py](../app/app_utils/services.py) and [adk_agent.py](../src/k8s_investigator/adk_agent.py), Cloud Run needed a redeploy with the updated codebase and environment configuration (`revision k8s-investigator-00006-4m2`).
+
+### Problems Encountered & Fixes
+
+1. **Missing Secret Manager IAM permission on Cloud Run revision startup**:
+   - *Symptom*: Passing `--secrets MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest` failed deployment on `k8s-investigator-00005-rbd` with:
+     `Permission denied on secret: projects/791057061769/secrets/k8s-mcp-auth-token/versions/latest for Revision service account 791057061769-compute@developer.gserviceaccount.com.`
+
+   ![Cloud Run Console showing k8s-investigator-00005-rbd failing on k8s-mcp-auth-token permission denied](images/80-cloudrun-secret-permission-denied.png)
+
+   - *Fix*: Grant `roles/secretmanager.secretAccessor` on `k8s-mcp-auth-token` to the Cloud Run service account before deploying:
+     ```bash
+     gcloud secrets add-iam-policy-binding k8s-mcp-auth-token \
+       --project=k8s-investigation-agent-517622 \
+       --member="serviceAccount:791057061769-compute@developer.gserviceaccount.com" \
+       --role="roles/secretmanager.secretAccessor"
+     ```
+
+   ![Terminal granting Secret Manager Secret Accessor role and re-launching Cloud Run deploy](images/81-cloudrun-secret-iam-grant-redeploy.png)
+2. **Multiple `--env-vars` flags overwriting each other in `agents-cli deploy`**:
+   - *Symptom*: Passing separate `--env-vars` flags kept only the last flag in `gcloud run deploy --update-env-vars`.
+   - *Fix*: Combine env vars in one comma-separated `--env-vars` flag (leave `ALLOWED_CIDRS` untouched so `gcloud` preserves your existing dual-stack allowlist):
+     ```bash
+     unset GEMINI_API_KEY GOOGLE_API_KEY && agents-cli deploy -d cloud_run \
+       --project k8s-investigation-agent-517622 \
+       --region us-east1 \
+       --env-vars K8S_MCP_URL=http://34.138.104.226:8080/mcp,GOOGLE_CLOUD_AGENT_ENGINE_ID=8474216490734714880,GOOGLE_CLOUD_AGENT_ENGINE_LOCATION=us-east1 \
+       --secrets MCP_AUTH_TOKEN=k8s-mcp-auth-token:latest \
+       --no-confirm-project
+     ```
+3. **`agents-cli deploy -d cloud_run` strips `allUsers` invoker IAM (`--no-allow-unauthenticated`)**:
+   - *Symptom*: `agents-cli deploy -d cloud_run` invokes `gcloud run deploy ... --no-allow-unauthenticated`, removing `allUsers` `roles/run.invoker` even when Layer 7 `ALLOWED_CIDRS` protects `/dev-ui/`.
+
+   ![Cloud Run deploy completion, get-iam-policy without allUsers, and describe env verification](images/82-cloudrun-deploy-env-and-iam-check.png)
+
+   - *Fix*: Restore `allUsers` `roles/run.invoker` after deployment while keeping `ALLOWED_CIDRS` (for example `IPv4/32` + `IPv6/64`) enforced inside FastAPI:
+     ```bash
+     gcloud run services add-iam-policy-binding k8s-investigator \
+       --region=us-east1 \
+       --project=k8s-investigation-agent-517622 \
+       --member="allUsers" \
+       --role="roles/run.invoker"
+     ```
+
+### Live E2E Verification (`k8s-investigator-00006-4m2`)
+
+Tested live against `https://k8s-investigator-791057061769.us-east1.run.app`:
+- **Agent Card**: `GET /a2a/app/.well-known/agent-card.json` returned **HTTP `200`**.
+- **Session 1 (`4692477583080554496`, `userId="user"`)**: Queried `"what is the issue with nginx-777d77594-skscq in the default ns ?"` via `/run_sse`. Cloud Run connected to GKE `k8s-mcp-server` over Cloud NAT (`get_pod_details`, `get_k8s_events`, `fetch_pod_logs`), diagnosed `ImagePullBackOff` (`nginx123:abc` not found), and saved the finding to Vertex AI Memory Bank (`reasoningEngines/8474216490734714880`).
+- **Session 2 (`290631159790960640`, `userId="user"`)**: Brand-new session called `load_memory` and immediately recalled the `ImagePullBackOff` / `nginx123:abc` root cause and `kubectl set image` remediation.
+
+![Live Cloud Run verification hitting GKE MCP server and Vertex AI Memory Bank across two sessions](images/79-cloudrun-live-mcp-memory-verification.jpg)
+
+![ADK Dev UI on redeployed Cloud Run using VertexAiSessionService session ID](images/83-cloudrun-dev-ui-redeployed-session.png)
