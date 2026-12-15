@@ -10,12 +10,12 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, `fetch_pod_logs`).
   - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
   - [x] Evaluation suite (`tests/eval/datasets/basic-dataset.json`, `tests/eval/datasets/k8s-incidents-10.json`, `tests/eval/eval_config.yaml`) for LLM-as-judge grading via `agents-cli eval`.
-- **Pillar 2: DEPLOY & SCALE (Multi-Target Live / MCP & Memory Bank Planned)**:
+- **Pillar 2: DEPLOY & SCALE (Multi-Target Live + MCP + Memory Bank)**:
   - [x] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE Autopilot** (`agents-cli scaffold enhance` + `agents-cli deploy`) with side-by-side Terraform in [deployment/terraform/](deployment/terraform/README.md) and L4/L7 IP whitelisting in [troubleshooting/public-endpoint-ip-whitelisting.md](troubleshooting/public-endpoint-ip-whitelisting.md).
-  - [ ] **MCP** integration (`McpToolset`) for secure, standardized Kubernetes cluster access.
-  - [ ] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory.
-- **Pillar 3: GOVERN (Planned)**:
-  - [ ] **SPIFFE Agent Identity** (`--agent-identity` for zero-trust workload identity without static keys).
+  - [x] **MCP** integration (`McpToolset`) via in-cluster GKE `k8s-mcp-server` for read-only cluster troubleshooting ([troubleshooting/mcp-gke-remote-access.md](troubleshooting/mcp-gke-remote-access.md)).
+  - [x] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory ([troubleshooting/memory-bank-agent-runtime.md](troubleshooting/memory-bank-agent-runtime.md)).
+- **Pillar 3: GOVERN (SPIFFE Live / Agent Gateway Planned)**:
+  - [x] **SPIFFE Agent Identity** (`--agent-identity` for zero-trust workload identity + OIDC verification + GKE `Impersonate-User` RBAC; [troubleshooting/spiffe-agent-identity.md](troubleshooting/spiffe-agent-identity.md)).
   - [ ] **Agent Gateway** (`--agent-gateway-egress` / `--agent-gateway-ingress`) with explicit approved/denied tool policies.
 - **Pillar 4: OPTIMIZE (Planned)**:
   - [ ] Observability with **Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring** (`--otel-to-cloud`) plus BigQuery Agent Analytics (`--bq-analytics`).
@@ -33,7 +33,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
 - **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
   - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
 
-See [docs/architecture.md](docs/architecture.md) for system architecture, request security, and application flow diagrams, [docs/prompts.md](docs/prompts.md) for a ready-to-run prompt cookbook, and [troubleshooting/](troubleshooting/) for hands-on runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md), [boxed incident output guide](troubleshooting/boxed-incident-report-output.md), [confidence scoring](troubleshooting/confidence-scoring.md), [OOMKilled repro & eval workflow](troubleshooting/oom-repro-and-evaluation-workflow.md), [Agent Runtime deployment](troubleshooting/agent-runtime-deployment.md), [Cloud Run deployment](troubleshooting/cloud-run-deployment.md), [GKE deployment](troubleshooting/gke-deployment.md), and [public endpoint IP whitelisting](troubleshooting/public-endpoint-ip-whitelisting.md)).
+See [docs/architecture.md](docs/architecture.md) for system architecture, request security, and application flow diagrams, [docs/prompts.md](docs/prompts.md) for a ready-to-run prompt cookbook, and [troubleshooting/](troubleshooting/) for hands-on runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md), [boxed incident output guide](troubleshooting/boxed-incident-report-output.md), [confidence scoring](troubleshooting/confidence-scoring.md), [OOMKilled repro & eval workflow](troubleshooting/oom-repro-and-evaluation-workflow.md), [Agent Runtime deployment](troubleshooting/agent-runtime-deployment.md), [Cloud Run deployment](troubleshooting/cloud-run-deployment.md), [GKE deployment](troubleshooting/gke-deployment.md), [public endpoint IP whitelisting](troubleshooting/public-endpoint-ip-whitelisting.md), [GKE MCP remote access](troubleshooting/mcp-gke-remote-access.md), [Vertex AI Memory Bank](troubleshooting/memory-bank-agent-runtime.md), and [SPIFFE Agent Identity & GKE impersonation](troubleshooting/spiffe-agent-identity.md)).
 
 ## Setup
 
@@ -165,7 +165,7 @@ This repository supports all three `agents-cli` production deployment targets fr
 | **Endpoint & UI** | `:streamQuery`, Vertex AI Console Playground, Dashboard & Sessions | Public or IAM HTTPS URL, `/run_sse`, `/a2a/app/`, `/dev-ui/` | Cluster `LoadBalancer` IP / Ingress / `kubectl port-forward` |
 | **Scaling & Billing** | Platform autoscaling (`0..10`), pay per session/compute | Request or instance autoscaling (`0..10`), fast cold starts | Kubernetes HPA (`2..10` pods) + VPA + Autopilot node auto-provisioning + PDB |
 | **Networking** | Managed runtime (optional PSC attachment for private VPC) | Direct VPC egress (`k8s-agent-prod-vpc`) + Cloud NAT + `ALLOWED_CIDRS` | Private VPC (`k8s-investigator-network`), private nodes, internal firewall & Cloud NAT |
-| **Identity & Access** | Cloud IAM + Vertex AI Reasoning Engine Service Agent (upgradeable to SPIFFE Agent Identity) | Cloud IAM (`roles/run.invoker`) or public + `ALLOWED_CIDRS` IP allowlist | GKE Workload Identity (`iam.gke.io/gcp-service-account`), zero static keys |
+| **Identity & Access** | Cloud IAM + platform-issued **SPIFFE Agent Identity** (`--agent-identity`, OIDC -> GKE `Impersonate-User`) | Cloud IAM (`roles/run.invoker`) or public + `ALLOWED_CIDRS` IP allowlist | GKE Workload Identity (`iam.gke.io/gcp-service-account`), zero static keys |
 | **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/gke/](deployment/terraform/gke/) |
 | **Runbook** | [troubleshooting/agent-runtime-deployment.md](troubleshooting/agent-runtime-deployment.md) | [troubleshooting/cloud-run-deployment.md](troubleshooting/cloud-run-deployment.md) | [troubleshooting/gke-deployment.md](troubleshooting/gke-deployment.md) |
 

@@ -79,6 +79,53 @@ resource "kubernetes_cluster_role_binding_v1" "mcp_readonly" {
     name      = kubernetes_cluster_role_v1.mcp_readonly.metadata[0].name
   }
 
+  dynamic "subject" {
+    for_each = length(var.agent_spiffe_ids) == 0 ? [1] : []
+    content {
+      kind      = "ServiceAccount"
+      name      = kubernetes_service_account_v1.mcp.metadata[0].name
+      namespace = kubernetes_namespace_v1.mcp.metadata[0].name
+    }
+  }
+
+  dynamic "subject" {
+    for_each = var.agent_spiffe_ids
+    content {
+      kind      = "User"
+      name      = subject.value
+      api_group = "rbac.authorization.k8s.io"
+    }
+  }
+}
+
+resource "kubernetes_cluster_role_v1" "mcp_impersonator" {
+  count = length(var.agent_spiffe_ids) > 0 ? 1 : 0
+
+  metadata {
+    name = "k8s-mcp-impersonator"
+  }
+
+  rule {
+    api_groups     = [""]
+    resources      = ["users"]
+    verbs          = ["impersonate"]
+    resource_names = var.agent_spiffe_ids
+  }
+}
+
+resource "kubernetes_cluster_role_binding_v1" "mcp_impersonator" {
+  count = length(var.agent_spiffe_ids) > 0 ? 1 : 0
+
+  metadata {
+    name = "k8s-mcp-impersonator"
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role_v1.mcp_impersonator[0].metadata[0].name
+  }
+
   subject {
     kind      = "ServiceAccount"
     name      = kubernetes_service_account_v1.mcp.metadata[0].name
@@ -160,6 +207,16 @@ resource "kubernetes_deployment_v1" "mcp" {
           env {
             name  = "PORT"
             value = "8080"
+          }
+
+          env {
+            name  = "ALLOWED_AGENT_SPIFFE_IDS"
+            value = join(",", var.agent_spiffe_ids)
+          }
+
+          env {
+            name  = "MCP_OIDC_AUDIENCES"
+            value = join(",", var.mcp_oidc_audiences)
           }
 
           env {

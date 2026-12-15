@@ -8,16 +8,23 @@ from typing import Any
 from kubernetes import client, config
 from kubernetes.client.rest import ApiException
 
+from k8s_mcp_server.auth import get_current_impersonate_user
+
 logger = logging.getLogger(__name__)
 
 
 def _load_k8s_client() -> tuple[client.CoreV1Api, client.AppsV1Api]:
-    """Load in-cluster Kubernetes config with a local kubeconfig fallback."""
+    """Load Kubernetes config and attach request-scoped Impersonate-User if verified."""
     try:
         config.load_incluster_config()
     except config.ConfigException:
         config.load_kube_config()
-    return client.CoreV1Api(), client.AppsV1Api()
+
+    api_client = client.ApiClient()
+    impersonate_user = get_current_impersonate_user()
+    if impersonate_user:
+        api_client.set_default_header("Impersonate-User", impersonate_user)
+    return client.CoreV1Api(api_client), client.AppsV1Api(api_client)
 
 
 def _quantity_str(val: Any) -> str | None:
