@@ -12,12 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-output "cloud_run_service_url" {
-  description = "Cloud Run service URL"
-  value       = google_cloud_run_v2_service.app.uri
+output "gke_cluster_name" {
+  description = "GKE cluster name"
+  value       = google_container_cluster.app.name
 }
 
-output "cloud_run_service_name" {
-  description = "Cloud Run service name"
-  value       = google_cloud_run_v2_service.app.name
+output "gke_cluster_endpoint" {
+  description = "GKE cluster endpoint"
+  value       = google_container_cluster.app.endpoint
 }
