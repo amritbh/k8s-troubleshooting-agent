@@ -6,3 +6,4 @@ framework: google-adk
 acli_version: 1.18.0
 create_params:
   deployment_target: agent_runtime
+  agent_gateway: true

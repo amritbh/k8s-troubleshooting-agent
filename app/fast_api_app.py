@@ -13,9 +13,11 @@
 # limitations under the License.
 
 import contextlib
+import functools
 import os
 from collections.abc import AsyncIterator
 
+import aiohttp
 from a2a.server.tasks import InMemoryTaskStore
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -30,6 +32,45 @@ from app.app_utils.reasoning_engine_adapter import (
 )
 
 load_dotenv()
+
+# Exact hosts, not 169.254.0.0/16: Python's proxy_bypass (used by aiohttp)
+# ignores CIDR ranges, and only the metadata server should skip the gateway.
+_AGENT_GATEWAY_NO_PROXY_HOSTS = (
+    "169.254.169.254",
+    "metadata.google.internal",
+    "127.0.0.1",
+    "localhost",
+)
+
+
+def _configure_agent_gateway() -> None:
+    """Default aiohttp to HTTPS_PROXY, keeping metadata and loopback direct."""
+    existing: list[str] = []
+    for var in ("NO_PROXY", "no_proxy"):
+        for raw in os.environ.get(var, "").split(","):
+            if entry := raw.strip():
+                existing.append(entry)
+    # Appending to "*" breaks Python's wildcard bypass; sync lowercase no_proxy
+    # too because urllib ignores NO_PROXY whenever no_proxy is set on POSIX.
+    merged = (
+        "*"
+        if "*" in existing
+        else ",".join(dict.fromkeys([*existing, *_AGENT_GATEWAY_NO_PROXY_HOSTS]))
+    )
+    os.environ["NO_PROXY"] = merged
+    if "no_proxy" in os.environ:
+        os.environ["no_proxy"] = merged
+
+    # aiohttp defaults trust_env=False, so sessions that leave it unset (e.g.
+    # google-auth's async transport) would bypass the Agent Gateway egress proxy.
+    # Callers that pass trust_env=False explicitly keep their choice.
+    aiohttp.ClientSession.__init__ = functools.partialmethod(
+        aiohttp.ClientSession.__init__, trust_env=True
+    )
+
+
+_configure_agent_gateway()
+
 allow_origins = (
     os.getenv("ALLOW_ORIGINS", "").split(",") if os.getenv("ALLOW_ORIGINS") else None
 )

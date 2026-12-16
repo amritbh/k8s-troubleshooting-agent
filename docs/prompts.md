@@ -216,6 +216,15 @@ Send these prompts to your coding agent (configured with `agents-cli` skills suc
 18. **Verify SPIFFE JWTs in MCP, impersonate in GKE RBAC, & verify audit logs**:
     > `"Update k8s-mcp-server to verify Google STS OIDC JWTs and forward Impersonate-User to the GKE API server, remove direct cluster read access from the shared MCP ServiceAccount, bind ClusterRole/k8s-mcp-readonly directly to the agent SPIFFE ID, enable GKE Data Read audit logging on container.googleapis.com, and confirm authoritySelector attribution in GKE Audit Logs."`
 
+#### Stage 8: Agent Gateway & Tool Governance Policies
+
+19. **Create the Agent Gateway (`AGENT_TO_ANYWHERE`)**:
+    > `"Create an Agent Gateway named k8s-investigator-gateway in us-east1 with governed access path AGENT_TO_ANYWHERE using Terraform."`
+20. **Create least-privilege allow/deny AuthzPolicies**:
+    > `"Create a least-privilege policy for our agent's SPIFFE identity that only allows read-only MCP tools and explicitly denies mutations (restart_deployment) and secrets (get_secret), then verify live policy behavior."`
+21. **Bind Agent Runtime egress to the gateway & verify enforcement**:
+    > `"Attach the least-privilege policy to k8s-investigator-gateway, bind Agent Runtime egress to the gateway (with Gateway root CA trust in Dockerfile and HTTP proxy env preservation in fast_api_app.py), add opt-in demo tools (restart_deployment, get_secret) gated by MCP_ENABLE_GOVERNED_DEMO_TOOLS, and verify approved reads pass (200 ALLOWED) while restart_deployment and get_secret are blocked (403 DENIED) in gateway_requests logs."`
+
 ### B2. Task-Specific Coding-Agent Prompts (Extending Existing Code)
 
 Use these standalone prompts anytime you want your coding agent to modify a single tool, run evaluations, or extend security and deployment targets:
@@ -239,8 +248,9 @@ Use these standalone prompts anytime you want your coding agent to modify a sing
 - `"Configure gke deployment on cluster k8s-agent-cluster while keeping all three deploy targets, expose via External LoadBalancer, and deploy."`
 - `"Restrict our live GKE LoadBalancer and Cloud Run public endpoints so only my current IP is whitelisted without committing personal IPs to git."`
 
-#### MCP, Memory Bank & SPIFFE Workload Identity
+#### MCP, Memory Bank, SPIFFE Identity & Agent Gateway
 
 - `"Set up an MCP server in our GKE cluster and configure the agent to use it so Agent Runtime can remotely inspect and troubleshoot our Kubernetes cluster."`
 - `"Set up Agent Platform Memory Bank so the agent automatically saves findings from each K8s investigation and remembers past incidents when troubleshooting new issues."`
 - `"Give our agent its own SPIFFE agent identity (--agent-identity) on Agent Platform, attach SPIFFE OIDC tokens on MCP calls, enforce verification + Kubernetes Impersonate-User in k8s-mcp-server, and bind readonly RBAC directly to the agent's SPIFFE ID."`
+- `"Create an AGENT_TO_ANYWHERE Agent Gateway with least-privilege AuthzPolicy rules allowing read-only MCP tools and denying restart_deployment and get_secret, bind Agent Runtime egress to it, and verify 403 DENIED enforcement in gateway_requests logs."`

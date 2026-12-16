@@ -266,13 +266,13 @@ flowchart LR
 
 ## 6. Target Production Architecture (4-Pillar Roadmap)
 
-Pillars 1, 2, and 3a establish the local tools, evaluation harness, OpenTelemetry instrumentation, multi-target Google Cloud deployments (`agent_runtime`, `cloud_run`, `gke`) with IP allowlisting, in-cluster GKE MCP access, Vertex AI Memory Bank, and zero-trust SPIFFE Agent Identity (`--agent-identity` -> `Impersonate-User`).
+Pillars 1, 2, and 3 establish the local tools, evaluation harness, OpenTelemetry instrumentation, multi-target Google Cloud deployments (`agent_runtime`, `cloud_run`, `gke`) with IP allowlisting, in-cluster GKE MCP access, Vertex AI Memory Bank, zero-trust SPIFFE Agent Identity (`--agent-identity` -> `Impersonate-User`), and Agent Gateway tool governance (`AGENT_TO_ANYWHERE` + `AuthzPolicy` least-privilege policies).
 
 ```mermaid
 flowchart TD
     P1["Pillar 1: BUILD (Done) -> ADK root_agent, LogStore & 8 read-only kubectl tools, boxed output, agents-cli eval"]
     P2["Pillar 2: DEPLOY & SCALE (Done) -> Agent Runtime, Cloud Run, GKE Autopilot, OTel, IP Allowlist, GKE MCP & Memory Bank"]
-    P3["Pillar 3: GOVERN (SPIFFE Live / Gateway Next) -> SPIFFE Agent Identity & K8s Impersonation (Done); Next: Agent Gateway policies"]
+    P3["Pillar 3: GOVERN (Done) -> SPIFFE Agent Identity & K8s Impersonation + Agent Gateway & AuthzPolicy Tool Governance"]
     P4["Pillar 4: OPTIMIZE (Telemetry Live) -> Cloud Trace / Logging / Monitoring, BigQuery analytics, token & duration budgets"]
 
     P1 --> P2 --> P3 --> P4
@@ -281,3 +281,4 @@ flowchart TD
 - See [troubleshooting/mcp-gke-remote-access.md](../troubleshooting/mcp-gke-remote-access.md) for the GKE `k8s-mcp-server` setup.
 - See [troubleshooting/memory-bank-agent-runtime.md](../troubleshooting/memory-bank-agent-runtime.md) for cross-session Vertex AI Memory Bank setup.
 - See [troubleshooting/spiffe-agent-identity.md](../troubleshooting/spiffe-agent-identity.md) for `--agent-identity`, OIDC token verification, GKE `Impersonate-User`, and `data_access` audit log verification.
+- See [troubleshooting/agent-gateway-governance.md](../troubleshooting/agent-gateway-governance.md) for `k8s-investigator-gateway` (`AGENT_TO_ANYWHERE`), `AuthzPolicy` allow/deny enforcement, and Gateway CA trust setup.

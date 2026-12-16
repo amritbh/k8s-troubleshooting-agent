@@ -21,3 +21,23 @@ output "logs_bucket_name" {
   description = "Logs storage bucket name"
   value       = google_storage_bucket.logs_data_bucket.name
 }
+
+output "agent_gateway_id" {
+  description = "Full resource name of the egress Agent Gateway"
+  value       = google_network_services_agent_gateway.egress.id
+}
+
+output "agent_gateway_card" {
+  description = "Output card (mTLS endpoint and root certificates) of the egress Agent Gateway"
+  value       = google_network_services_agent_gateway.egress.agent_gateway_card
+}
+
+output "agent_gateway_allow_policy_id" {
+  description = "Resource name of the least-privilege ALLOW AuthzPolicy attached to Agent Gateway"
+  value       = try(google_network_security_authz_policy.allow_readonly[0].id, null)
+}
+
+output "agent_gateway_deny_policy_id" {
+  description = "Resource name of the explicit DENY AuthzPolicy attached to Agent Gateway"
+  value       = try(google_network_security_authz_policy.deny_mutations_and_secrets[0].id, null)
+}

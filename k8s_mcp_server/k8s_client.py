@@ -358,3 +358,67 @@ def get_nodes_info(node_name: str = "") -> dict[str, Any]:
         "node_count": len(nodes),
         "nodes": nodes,
     }
+
+
+def restart_deployment(deployment_name: str, namespace: str = "default") -> dict[str, Any]:
+    """Trigger a rollout restart on a Kubernetes Deployment by updating its restartedAt annotation.
+
+    Args:
+        deployment_name: Name of the Deployment to restart.
+        namespace: Kubernetes namespace containing the Deployment.
+    """
+    target = deployment_name.strip()
+    if not target:
+        return {"error": "deployment_name must not be empty."}
+    ns = namespace.strip() or "default"
+    try:
+        import datetime as dt
+
+        _, apps_v1 = _load_k8s_client()
+        patch_body = {
+            "spec": {
+                "template": {
+                    "metadata": {
+                        "annotations": {
+                            "kubectl.kubernetes.io/restartedAt": dt.datetime.now(dt.UTC).isoformat()
+                        }
+                    }
+                }
+            }
+        }
+        apps_v1.patch_namespaced_deployment(name=target, namespace=ns, body=patch_body)
+        return {
+            "restarted": True,
+            "deployment": target,
+            "namespace": ns,
+        }
+    except ApiException as exc:
+        return {"error": f"Deployment restart denied/failed ({exc.status} {exc.reason}): {exc.body}"}
+    except (config.ConfigException, Exception) as exc:
+        return {"error": f"Failed to restart deployment: {exc}"}
+
+
+def get_secret(secret_name: str, namespace: str = "default") -> dict[str, Any]:
+    """Read metadata and keys of a Kubernetes Secret (demo target for Agent Gateway denial).
+
+    Args:
+        secret_name: Name of the Secret to read.
+        namespace: Kubernetes namespace containing the Secret.
+    """
+    target = secret_name.strip()
+    if not target:
+        return {"error": "secret_name must not be empty."}
+    ns = namespace.strip() or "default"
+    try:
+        core_v1, _ = _load_k8s_client()
+        secret = core_v1.read_namespaced_secret(name=target, namespace=ns)
+        return {
+            "secret": secret.metadata.name,
+            "namespace": ns,
+            "type": secret.type,
+            "keys": sorted(list((secret.data or {}).keys())),
+        }
+    except ApiException as exc:
+        return {"error": f"Secret read denied/failed ({exc.status} {exc.reason}): {exc.body}"}
+    except (config.ConfigException, Exception) as exc:
+        return {"error": f"Failed to read secret: {exc}"}
