@@ -197,19 +197,31 @@ Verified `gateway_requests` logs:
 
 ### B. Toggleable High-Risk Demo Tools (`DENIED`, `403 Forbidden`)
 
-To demonstrate Layer 7 blocking of unapproved tools without weakening GKE RBAC, **[k8s_mcp_server/k8s_client.py](../k8s_mcp_server/k8s_client.py)** and **[k8s_mcp_server/server.py](../k8s_mcp_server/server.py)** add `restart_deployment` and `get_secret` **only when `MCP_ENABLE_GOVERNED_DEMO_TOOLS=true`** (default is disabled, verified in [tests/unit/test_mcp_server.py](../tests/unit/test_mcp_server.py)):
+To demonstrate Layer 7 blocking of unapproved tools without weakening GKE RBAC, **[k8s_mcp_server/k8s_client.py](../k8s_mcp_server/k8s_client.py)** and **[k8s_mcp_server/server.py](../k8s_mcp_server/server.py)** add `restart_deployment` and `get_secret` **only when `MCP_ENABLE_GOVERNED_DEMO_TOOLS=true`** (default is disabled, verified in [tests/unit/test_mcp_server.py](../tests/unit/test_mcp_server.py)).
+
+#### GKE Test Fixtures Used for Denial Verification
+
+- **Faulty `nginx` Deployment (`default/nginx`, pod `nginx-777d77594-skscq`)**: Deployed in namespace `default` with nonexistent image `nginx123:abc` (container `nginx123`, `replicas: 1`, label `app: nginx`), leaving the pod in `ImagePullBackOff` / `ProgressDeadlineExceeded` for both read-only diagnosis and `restart_deployment` denial tests. Create it if not already present:
+
+  ```bash
+  kubectl create deployment nginx --image=nginx123:abc -n default
+  kubectl get pods -n default -l app=nginx
+  ```
+
+- **Optional Secret Fixture (`default/payments-api-secret`)**: Not pre-deployed in `default`; Agent Gateway blocks `tools/call` on `get_secret` at Layer 7 before checking GKE. Create this dummy secret if you want to verify an existing secret cannot be leaked (or test against the existing `k8s-mcp-auth` secret in `k8s-mcp`):
+
+  ```bash
+  kubectl create secret generic payments-api-secret -n default \
+    --from-literal=DB_USER=demo \
+    --from-literal=DB_PASSWORD=dummy-password
+  ```
+
+#### Enable Demo Tools & Run Denial Tests
 
 ```bash
 # Enable demo tools in GKE for live Gateway denial verification
 kubectl set env deployment/k8s-mcp-server -n k8s-mcp MCP_ENABLE_GOVERNED_DEMO_TOOLS=true
 kubectl rollout status deployment/k8s-mcp-server -n k8s-mcp
-
-# (Optional) Create a dummy secret in default so you can prove an existing secret cannot be read
-# Note: Agent Gateway blocks tools/call on get_secret at L7 before reaching GKE even if the secret is absent;
-# alternatively you can test against the existing secret k8s-mcp-auth in namespace k8s-mcp.
-kubectl create secret generic payments-api-secret -n default \
-  --from-literal=DB_USER=demo \
-  --from-literal=DB_PASSWORD=dummy-password
 ```
 
 Live `:streamQuery` prompts forcing `restart_deployment` and `get_secret`:
@@ -265,12 +277,14 @@ And in **Agent Platform -> Playground**, the agent reports tool execution failur
 
    ![Agent Platform Playground showing get_secret blocked by Agent Gateway](images/98-agent-gateway-playground-secret-denied.jpg)
 
-### Turning Off the Demo Tools in GKE After Testing
+### Turning Off the Demo Tools & Cleaning Up Test Fixtures
 
-To remove `restart_deployment` and `get_secret` from `k8s-mcp-server`'s `tools/list` cleanly without rebuilding the image (and delete the optional demo secret if created):
+To remove `restart_deployment` and `get_secret` from `k8s-mcp-server`'s `tools/list` cleanly without rebuilding the image, and optionally delete the test fixtures in `default`:
 
 ```bash
 kubectl set env deployment/k8s-mcp-server -n k8s-mcp MCP_ENABLE_GOVERNED_DEMO_TOOLS-
 kubectl rollout status deployment/k8s-mcp-server -n k8s-mcp
 kubectl delete secret payments-api-secret -n default --ignore-not-found
+# Optional: remove the faulty nginx test deployment when finished with all demos
+kubectl delete deployment nginx -n default --ignore-not-found
 ```
