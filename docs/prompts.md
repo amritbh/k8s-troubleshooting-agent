@@ -225,6 +225,17 @@ Send these prompts to your coding agent (configured with `agents-cli` skills suc
 21. **Bind Agent Runtime egress to the gateway & verify enforcement**:
     > `"Attach the least-privilege policy to k8s-investigator-gateway, bind Agent Runtime egress to the gateway (with Gateway root CA trust in Dockerfile and HTTP proxy env preservation in fast_api_app.py), add opt-in demo tools (restart_deployment, get_secret) gated by MCP_ENABLE_GOVERNED_DEMO_TOOLS, and verify approved reads pass (200 ALLOWED) while restart_deployment and get_secret are blocked (403 DENIED) in gateway_requests logs."`
 
+#### Stage 9: Observability, Budget Alerts & Agent Governance
+
+22. **Enable telemetry & prompt/response capture without changing logic**:
+    > `"Enable telemetry on our agent runtime deployment and redeploy it. Do not change the agent's investigation logic or install new tracing libraries."`
+23. **Configure optional GCS prompt storage**:
+    > `"Configure the optional GCS prompt bucket named prompts_store_agent for storing GenAI prompt and completion JSONL records."`
+24. **Set up OpenTelemetry metrics & Cloud Monitoring budget alerts**:
+    > `"Record tokens per investigation, tool calls per investigation, and duration per investigation at the end of every run using OpenTelemetry, and set up the Cloud Monitoring alert for investigations exceeding token or duration budgets."`
+25. **Create the formal governance specification**:
+    > `"Create the governance document in docs/governance/agent-governance.md answering: who owns the agent, its gateway permissions, what it can and cannot remember in Memory Bank, who reviews changes, eval pass criteria, and who can access telemetry data."`
+
 ### B2. Task-Specific Coding-Agent Prompts (Extending Existing Code)
 
 Use these standalone prompts anytime you want your coding agent to modify a single tool, run evaluations, or extend security and deployment targets:
@@ -254,3 +265,9 @@ Use these standalone prompts anytime you want your coding agent to modify a sing
 - `"Set up Agent Platform Memory Bank so the agent automatically saves findings from each K8s investigation and remembers past incidents when troubleshooting new issues."`
 - `"Give our agent its own SPIFFE agent identity (--agent-identity) on Agent Platform, attach SPIFFE OIDC tokens on MCP calls, enforce verification + Kubernetes Impersonate-User in k8s-mcp-server, and bind readonly RBAC directly to the agent's SPIFFE ID."`
 - `"Create an AGENT_TO_ANYWHERE Agent Gateway with least-privilege AuthzPolicy rules allowing read-only MCP tools and denying restart_deployment and get_secret, bind Agent Runtime egress to it, and verify 403 DENIED enforcement in gateway_requests logs."`
+
+#### Observability, Cost Budgets & Governance
+
+- `"Enable OTel telemetry and EVENT_ONLY prompt/response capture on Agent Runtime, attach gs://prompts_store_agent/completions/, and verify Cloud Trace spans and Cloud Logging inference events."`
+- `"Set up a Cloud Monitoring alert policy triggering when p99 investigation duration exceeds 120s or p99 token usage exceeds 50,000 tokens."`
+- `"Create docs/governance/agent-governance.md documenting agent ownership, Gateway least-privilege permissions, Memory Bank allow/prohibit rules, PR approvals, eval gates, and telemetry access control."`
