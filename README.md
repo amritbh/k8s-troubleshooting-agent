@@ -10,7 +10,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - [x] Read-only Kubernetes cluster investigation tools (`src/k8s_investigator/k8s_tools.py`: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, `fetch_pod_logs`).
   - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
   - [x] Evaluation suite (`tests/eval/datasets/basic-dataset.json`, `tests/eval/datasets/k8s-incidents-10.json`, `tests/eval/eval_config.yaml`) for LLM-as-judge grading via `agents-cli eval`.
-- **Pillar 2: DEPLOY & SCALE (Multi-Target Live + MCP + Memory Bank)**:
+- **Pillar 2: DEPLOY & SCALE (Complete)**:
   - [x] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE Autopilot** (`agents-cli scaffold enhance` + `agents-cli deploy`) with side-by-side Terraform in [deployment/terraform/](deployment/terraform/) and L4/L7 IP whitelisting in [troubleshooting/public-endpoint-ip-whitelisting.md](troubleshooting/public-endpoint-ip-whitelisting.md).
   - [x] **MCP** integration (`McpToolset`) via in-cluster GKE `k8s-mcp-server` for read-only cluster troubleshooting ([troubleshooting/mcp-gke-remote-access.md](troubleshooting/mcp-gke-remote-access.md)).
   - [x] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory ([troubleshooting/memory-bank-agent-runtime.md](troubleshooting/memory-bank-agent-runtime.md)).
