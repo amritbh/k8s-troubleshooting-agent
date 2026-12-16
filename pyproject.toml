@@ -1,7 +1,7 @@
 [project]
 name = "k8s-investigator"
 version = "0.1.0"
-description = "Production Kubernetes Troubleshooting AI Agent built with Google ADK, Vertex AI Agent Runtime, Cloud Run, GKE, MCP, Memory Bank, SPIFFE Identity, Agent Gateway, and OpenTelemetry."
+description = "Build and deploy a production-grade Kubernetes AI Agent with $0 out-of-pocket using Google Cloud $300 free credits (cost breakdown included). Zero coding required: use as-is or build from scratch via prompts (ADK, Vertex AI, Cloud Run, GKE, MCP, SPIFFE, Gateway, OTel)."
 readme = "README.md"
 license = "Apache-2.0"
 authors = [{ name = "Amrit Bhattarai" }]

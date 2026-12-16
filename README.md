@@ -7,7 +7,7 @@
 [![Blog & Portfolio](https://img.shields.io/badge/Blog-amrit.cloud%2Fblogs-0ea5e9.svg)](https://amrit.cloud/blogs)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Amrit_Bhattarai-0A66C2.svg)](https://www.linkedin.com/in/bamrit/)
 
-A production-ready **Kubernetes Troubleshooting & Root-Cause Analysis AI Agent** built in Python with **Google ADK**, **`agents-cli`**, **Vertex AI Agent Runtime**, **Cloud Run**, **GKE Autopilot**, **Model Context Protocol (MCP)**, **Vertex AI Memory Bank**, **SPIFFE Workload Identity**, **Agent Gateway (`AuthzPolicy`)**, and **OpenTelemetry** (**Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring**).
+Build and deploy a **production-grade Kubernetes Troubleshooting AI Agent** with **`$0` out-of-pocket cost** using **Google Cloud's `$300` free credits** (full transparent [cost breakdown](docs/cost-breakdown.md) included). **Zero coding required**: either run this repository as-is or recreate the entire project step-by-step from scratch using the ready-made natural-language prompts in [docs/prompts.md](docs/prompts.md) across **Google ADK**, **`agents-cli`**, **Vertex AI Agent Runtime**, **Cloud Run**, **GKE Autopilot**, **MCP**, **Vertex AI Memory Bank**, **SPIFFE Identity**, **Agent Gateway (`AuthzPolicy`)**, and **OpenTelemetry** (**Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring**).
 
 > **Author**: Amrit Bhattarai ([amrit.cloud/blogs](https://amrit.cloud/blogs) | [LinkedIn](https://www.linkedin.com/in/bamrit/)) | **Contributions**: Open for issues & pull requests via [CONTRIBUTING.md](CONTRIBUTING.md)
 
