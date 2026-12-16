@@ -1,0 +1,19 @@
+# Reference mirror of kubernetes_service_v1.mcp in deployment/terraform/gke/mcp_server.tf
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-mcp-server
+  namespace: k8s-mcp
+  labels:
+    app: k8s-mcp-server
+spec:
+  type: LoadBalancer
+  # Allow only trusted CIDRs / Agent Gateway egress ranges (keep personal IPs in gitignored local.auto.tfvars)
+  loadBalancerSourceRanges:
+    - "<ALLOWED_SOURCE_CIDR>"
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: k8s-mcp-server

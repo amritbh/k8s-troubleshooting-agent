@@ -1,0 +1,14 @@
+# Reference mirror of kubernetes_namespace_v1.app & kubernetes_service_account_v1.app
+# in deployment/terraform/gke/service.tf
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-investigator
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: k8s-investigator
+  namespace: k8s-investigator
+  annotations:
+    iam.gke.io/gcp-service-account: k8s-investigator-app@<GCP_PROJECT_ID>.iam.gserviceaccount.com

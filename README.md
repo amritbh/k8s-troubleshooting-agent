@@ -181,7 +181,7 @@ This repository keeps Terraform configurations for all three `agents-cli` produc
 | **Scaling & Billing** | Platform autoscaling (`0..10`), pay per session/compute | Request or instance autoscaling (`0..10`), fast cold starts | Kubernetes HPA (`2..10` pods) + VPA + Autopilot node auto-provisioning + PDB |
 | **Networking** | Managed runtime (optional PSC attachment for private VPC) | Direct VPC egress (`k8s-agent-prod-vpc`) + Cloud NAT + `ALLOWED_CIDRS` | Private VPC (`k8s-investigator-network`), private nodes, internal firewall & Cloud NAT |
 | **Identity & Access** | Cloud IAM + platform-issued **SPIFFE Agent Identity** (`--agent-identity`, OIDC -> GKE `Impersonate-User`) | Cloud IAM (`roles/run.invoker`) or public + `ALLOWED_CIDRS` IP allowlist | GKE Workload Identity (`iam.gke.io/gcp-service-account`), zero static keys |
-| **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/gke/](deployment/terraform/gke/) |
+| **Terraform Dir** | [deployment/terraform/agent_runtime/](deployment/terraform/agent_runtime/) | [deployment/terraform/cloud_run/](deployment/terraform/cloud_run/) | [deployment/terraform/gke/](deployment/terraform/gke/) (plus optional behind-the-scenes YAML mirrors in [deployment/k8s-manifests/](deployment/k8s-manifests/)) |
 | **Runbook** | [troubleshooting/agent-runtime-deployment.md](troubleshooting/agent-runtime-deployment.md) | [troubleshooting/cloud-run-deployment.md](troubleshooting/cloud-run-deployment.md) | [troubleshooting/gke-deployment.md](troubleshooting/gke-deployment.md) |
 
 ### Usage Commands

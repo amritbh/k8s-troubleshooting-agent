@@ -1,0 +1,36 @@
+# Reference mirror of kubernetes_horizontal_pod_autoscaler_v2.app &
+# kubernetes_pod_disruption_budget_v1.app in deployment/terraform/gke/service.tf
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: k8s-investigator
+  namespace: k8s-investigator
+  labels:
+    app: k8s-investigator
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: k8s-investigator
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: k8s-investigator
+  namespace: k8s-investigator
+  labels:
+    app: k8s-investigator
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: k8s-investigator
