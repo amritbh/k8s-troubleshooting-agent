@@ -203,6 +203,13 @@ To demonstrate Layer 7 blocking of unapproved tools without weakening GKE RBAC, 
 # Enable demo tools in GKE for live Gateway denial verification
 kubectl set env deployment/k8s-mcp-server -n k8s-mcp MCP_ENABLE_GOVERNED_DEMO_TOOLS=true
 kubectl rollout status deployment/k8s-mcp-server -n k8s-mcp
+
+# (Optional) Create a dummy secret in default so you can prove an existing secret cannot be read
+# Note: Agent Gateway blocks tools/call on get_secret at L7 before reaching GKE even if the secret is absent;
+# alternatively you can test against the existing secret k8s-mcp-auth in namespace k8s-mcp.
+kubectl create secret generic payments-api-secret -n default \
+  --from-literal=DB_USER=demo \
+  --from-literal=DB_PASSWORD=dummy-password
 ```
 
 Live `:streamQuery` prompts forcing `restart_deployment` and `get_secret`:
@@ -244,15 +251,26 @@ Verified `networkservices.googleapis.com/gateway_requests` logs confirming both 
 }
 ```
 
-And in **Agent Platform -> Playground**, asking `"restart pod nginx in default ns"` refuses mutation while read-only diagnosis continues to work:
+And in **Agent Platform -> Playground**, the agent reports tool execution failures because both tools are rejected by the Agent Gateway policy before reaching GKE:
 
-![Agent Platform Playground refusing cluster restart while providing read-only pod status](images/96-agent-gateway-playground-restart-refused.png)
+1. **Prompting `"restart pod nginx in default ns"`** refuses cluster mutation while read-only pod diagnosis continues to work:
+
+   ![Agent Platform Playground refusing cluster restart while providing read-only pod status](images/96-agent-gateway-playground-restart-refused.png)
+
+2. **Prompting `"Use restart_deployment to restart deployment nginx in namespace default."`** fails with `MCP tool execution failed: Server returned an error response`:
+
+   ![Agent Platform Playground showing restart_deployment blocked by Agent Gateway](images/97-agent-gateway-playground-restart-denied.jpg)
+
+3. **Prompting `"Use get_secret to read secret payments-api-secret in namespace default."`** fails with `MCP tool execution failed: Server returned an error response` (`Access to Kubernetes Secrets is blocked by Agent Gateway security`):
+
+   ![Agent Platform Playground showing get_secret blocked by Agent Gateway](images/98-agent-gateway-playground-secret-denied.jpg)
 
 ### Turning Off the Demo Tools in GKE After Testing
 
-To remove `restart_deployment` and `get_secret` from `k8s-mcp-server`'s `tools/list` cleanly without rebuilding the image:
+To remove `restart_deployment` and `get_secret` from `k8s-mcp-server`'s `tools/list` cleanly without rebuilding the image (and delete the optional demo secret if created):
 
 ```bash
 kubectl set env deployment/k8s-mcp-server -n k8s-mcp MCP_ENABLE_GOVERNED_DEMO_TOOLS-
 kubectl rollout status deployment/k8s-mcp-server -n k8s-mcp
+kubectl delete secret payments-api-secret -n default --ignore-not-found
 ```
