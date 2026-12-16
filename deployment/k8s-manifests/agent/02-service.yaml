@@ -1,0 +1,23 @@
+# Reference mirror of kubernetes_service_v1.app in deployment/terraform/gke/service.tf
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-investigator
+  namespace: k8s-investigator
+  labels:
+    app: k8s-investigator
+  # Optional annotation for internal-only LoadBalancer:
+  # annotations:
+  #   cloud.google.com/load-balancer-type: "Internal"
+spec:
+  type: LoadBalancer
+  # Restrict L4 access to your IP CIDR (keep private IPs in gitignored local.auto.tfvars when using Terraform)
+  loadBalancerSourceRanges:
+    - "<ALLOWED_SOURCE_CIDR>"
+  externalTrafficPolicy: Local
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: k8s-investigator

@@ -1,0 +1,78 @@
+# Reference mirror of kubernetes_deployment_v1.app in deployment/terraform/gke/service.tf
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-investigator
+  namespace: k8s-investigator
+  labels:
+    app: k8s-investigator
+spec:
+  selector:
+    matchLabels:
+      app: k8s-investigator
+  template:
+    metadata:
+      labels:
+        app: k8s-investigator
+    spec:
+      # Hold terminating pods long enough for streaming SSE/A2A responses to drain
+      terminationGracePeriodSeconds: 600
+      serviceAccountName: k8s-investigator
+      containers:
+        - name: k8s-investigator
+          image: <GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/k8s-investigator/k8s-investigator:latest
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: LOGS_BUCKET_NAME
+              value: <GCP_PROJECT_ID>-k8s-investigator-logs
+            - name: OTEL_SERVICE_NAME
+              value: k8s-investigator
+            - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+              value: NO_CONTENT
+            - name: ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS
+              value: "false"
+            - name: OTEL_SEMCONV_STABILITY_OPT_IN
+              value: gen_ai_latest_experimental
+            - name: OTEL_INSTRUMENTATION_GENAI_UPLOAD_FORMAT
+              value: jsonl
+            - name: OTEL_INSTRUMENTATION_GENAI_COMPLETION_HOOK
+              value: upload
+            - name: OTEL_INSTRUMENTATION_GENAI_UPLOAD_BASE_PATH
+              value: gs://<GCP_PROJECT_ID>-k8s-investigator-logs/completions
+            - name: GOOGLE_CLOUD_PROJECT
+              value: <GCP_PROJECT_ID>
+            - name: GOOGLE_CLOUD_LOCATION
+              value: global
+            - name: GOOGLE_GENAI_USE_ENTERPRISE
+              value: "True"
+            - name: ALLOWED_CIDRS
+              value: "<ALLOWED_SOURCE_CIDR>"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 18
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "10"]

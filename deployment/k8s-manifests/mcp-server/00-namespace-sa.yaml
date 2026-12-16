@@ -1,0 +1,12 @@
+# Reference mirror of kubernetes_namespace_v1.mcp & kubernetes_service_account_v1.mcp
+# in deployment/terraform/gke/mcp_server.tf
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-mcp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: k8s-mcp-server
+  namespace: k8s-mcp

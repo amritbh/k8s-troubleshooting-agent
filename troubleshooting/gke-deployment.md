@@ -26,6 +26,7 @@ All three deployment targets (`agent_runtime`, `cloud_run`, and `gke`) are prese
 
 - [app/fast_api_app.py](../app/fast_api_app.py) includes ADK SSE, A2A, Reasoning Engine adapter routes (`app/app_utils/reasoning_engine_adapter.py`), and `ALLOWED_CIDRS` middleware (`app/app_utils/network.py`).
 - [deployment/terraform/](../deployment/terraform/) keeps `agent_runtime/`, `cloud_run/`, and `gke/` Terraform configs side-by-side, so each target stays independent.
+- [deployment/k8s-manifests/GUIDE.md](../deployment/k8s-manifests/GUIDE.md) provides optional 1-to-1 Kubernetes YAML equivalents of the Terraform-managed `agent/` and `mcp-server/` resources for learning or standalone `kubectl apply` reference.
 
 Switch the manifest default to `gke` (keeping all three Terraform directories intact) and validate:
 

@@ -1,0 +1,66 @@
+# Reference mirror of kubernetes_deployment_v1.mcp in deployment/terraform/gke/mcp_server.tf
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-mcp-server
+  namespace: k8s-mcp
+  labels:
+    app: k8s-mcp-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-mcp-server
+  template:
+    metadata:
+      labels:
+        app: k8s-mcp-server
+    spec:
+      serviceAccountName: k8s-mcp-server
+      containers:
+        - name: k8s-mcp-server
+          image: <GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/k8s-investigator/k8s-mcp-server:latest
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: ALLOWED_AGENT_SPIFFE_IDS
+              value: "<AGENT_SPIFFE_ID>"
+            - name: MCP_OIDC_AUDIENCES
+              value: "<MCP_OIDC_AUDIENCE>"
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: k8s-mcp-auth
+                  key: MCP_AUTH_TOKEN
+            # Optional demo flag (keep unset outside Gateway 403 block verification):
+            # - name: MCP_ENABLE_GOVERNED_DEMO_TOOLS
+            #   value: "false"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
