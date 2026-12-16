@@ -4,11 +4,13 @@ This repository was built and tested inside a **dedicated Google Cloud Free Tria
 
 ---
 
-## 1. Real Billing Snapshot (Full Build Through Pillar 3)
+## 1. Real Billing Snapshot (Full Build Through Pillars 1 to 4)
 
-The screenshot below is taken from **Google Cloud Billing -> Reports -> Cost breakdown** after completing Pillars 1 through 3: local `kind` testing, multi-target deployments (**Agent Runtime**, **Cloud Run**, **GKE Autopilot**), in-cluster **GKE MCP Server**, **Vertex AI Memory Bank**, **SPIFFE Agent Identity**, **Agent Gateway (`AGENT_TO_ANYWHERE`)**, and repeated `agents-cli eval run` / Playground verification runs.
+The numbers below come directly from **Google Cloud Billing -> Reports -> Cost breakdown** (through Pillar 3) and the **Billing Reports FinOps summary** (`Dec 1 to 16, 2026`, through Pillar 4): local `kind` testing, multi-target deployments (**Agent Runtime**, **Cloud Run**, **GKE Autopilot**), in-cluster **GKE MCP Server**, **Vertex AI Memory Bank**, **SPIFFE Agent Identity**, **Agent Gateway (`AGENT_TO_ANYWHERE`)**, **OpenTelemetry / GCS / Monitoring**, and repeated `agents-cli eval run` / Playground runs.
 
 ![Google Cloud Billing Cost Breakdown for k8s-troubleshooting-agent](images/09-gcp-billing-cost-breakdown.png)
+
+### 1.1 Credits & Out-of-Pocket Summary (Through Pillar 3 Snapshot)
 
 | Billing Line Item | Effective Rate | Amount | Notes |
 | :--- | :---: | :---: | :--- |
@@ -18,8 +20,20 @@ The screenshot below is taken from **Google Cloud Billing -> Reports -> Cost bre
 | **Promotional credits (`$300` Free Trial)** | -71.24% | **`-$22.15`** | Deducted from promotional trial credits |
 | **Total billed out of pocket** | -100.00% | **`$0.00`** | Zero card charge while Free Trial credits remain |
 
-- **Remaining `$300` Free Trial Credit (after `$22.15` used)**: **`~$277.85`** (**`~92.6%`** remaining).
-- **Takeaway**: Building, deploying across all 3 Google Cloud targets, and running full security & evaluation suites used **under `$25`** of promotional credits (`$0.00` out of pocket).
+- **Remaining `$300` Free Trial Credit (at Pillar 3 snapshot after `$22.15` used)**: **`~$277.85`** (**`~92.6%`** remaining).
+
+### 1.2 Latest Service-Level FinOps Breakdown (Dec 1 to 16, 2026, Through Pillar 4)
+
+From **Billing -> Reports** (gross pre-credit report, `credits=NONE`) after completing Pillar 4 telemetry, GCS prompt archival, and Monitoring alerts:
+
+| Service / Category | Gross Amount | Share of Total | Breakdown Highlights |
+| :--- | :---: | :---: | :--- |
+| **Vertex AI** | **`$19.57`** | ~61.6% | Largest nominal driver (`+$11.76` / `60%` from Gemini Flash inference across evals & live queries + Agent Engine runtime/Memory Bank) |
+| **Cloud Run** | **`$0.72`** | ~2.3% | `Services CPU (Instance-based billing)` in `us-east1` (`$0.50` / `69%`) |
+| **All Other Services** *(GKE Autopilot, LoadBalancers, Cloud NAT, Storage, Logging/Trace, Artifact Registry, etc.)* | **`$11.49`** | ~36.2% | Remaining infrastructure, networking & observability charges before spending-based discounts and credits |
+| **Total Gross Usage (`Dec 1 to 16, 2026`)** | **`$31.78`** | **100%** | Only **`+$0.69`** added across all Pillar 4 observability & governance testing |
+
+- **Takeaway**: Building, testing, evaluating, and securing the full 4-pillar architecture cost **`$31.78` gross** (**`<$23` net** after spending-based discounts, **`$0.00` out of pocket** inside the `$300` promotional credits).
 
 ---
 
@@ -93,7 +107,7 @@ Because actual daily cost depends on active workloads, evaluation frequency, and
 
 ## 5. Recommended Billing & Cost Guardrails
 
-Combine **Google Cloud Billing Budgets** (account-wide financial safety net) with **Cloud Monitoring Token/Duration Alerts** (per-investigation guardrail planned in [docs/observability-and-governance-plan.md](observability-and-governance-plan.md)):
+Combine **Google Cloud Billing Budgets** (account-wide financial safety net) with **Cloud Monitoring Token/Duration Alerts** (per-investigation guardrail configured in [troubleshooting/observability-and-governance.md](../troubleshooting/observability-and-governance.md)):
 
 1. **Account-Level Billing Budget (`https://console.cloud.google.com/billing`)**:
    - Open **Billing -> Budgets & caps -> Create budget**.
