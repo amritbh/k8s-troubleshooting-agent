@@ -266,14 +266,14 @@ flowchart LR
 
 ## 6. Target Production Architecture (4-Pillar Roadmap)
 
-Pillars 1, 2, and 3 establish the local tools, evaluation harness, OpenTelemetry instrumentation, multi-target Google Cloud deployments (`agent_runtime`, `cloud_run`, `gke`) with IP allowlisting, in-cluster GKE MCP access, Vertex AI Memory Bank, zero-trust SPIFFE Agent Identity (`--agent-identity` -> `Impersonate-User`), and Agent Gateway tool governance (`AGENT_TO_ANYWHERE` + `AuthzPolicy` least-privilege policies).
+Pillars 1 through 4 are complete across local tools, evaluation harness, multi-target Google Cloud deployments (`agent_runtime`, `cloud_run`, `gke`) with IP allowlisting, in-cluster GKE MCP access, Vertex AI Memory Bank, zero-trust SPIFFE Agent Identity (`--agent-identity` -> `Impersonate-User`), Agent Gateway tool governance (`AGENT_TO_ANYWHERE` + `AuthzPolicy`), OpenTelemetry observability (**Cloud Trace**, **Cloud Logging**, `gs://prompts_store_agent`, **Cloud Monitoring** budget alerts), and formal governance ([governance/agent-governance.md](governance/agent-governance.md)).
 
 ```mermaid
 flowchart TD
     P1["Pillar 1: BUILD (Done) -> ADK root_agent, LogStore & 8 read-only kubectl tools, boxed output, agents-cli eval"]
     P2["Pillar 2: DEPLOY & SCALE (Done) -> Agent Runtime, Cloud Run, GKE Autopilot, OTel, IP Allowlist, GKE MCP & Memory Bank"]
     P3["Pillar 3: GOVERN (Done) -> SPIFFE Agent Identity & K8s Impersonation + Agent Gateway & AuthzPolicy Tool Governance"]
-    P4["Pillar 4: OPTIMIZE (Telemetry Live) -> Cloud Trace / Logging / Monitoring, BigQuery analytics, token & duration budgets"]
+    P4["Pillar 4: OPTIMIZE (Done) -> Cloud Trace, Cloud Logging + GCS Prompt Store, Cloud Monitoring Budget Alerts, agent-governance.md"]
 
     P1 --> P2 --> P3 --> P4
 ```
@@ -282,3 +282,4 @@ flowchart TD
 - See [troubleshooting/memory-bank-agent-runtime.md](../troubleshooting/memory-bank-agent-runtime.md) for cross-session Vertex AI Memory Bank setup.
 - See [troubleshooting/spiffe-agent-identity.md](../troubleshooting/spiffe-agent-identity.md) for `--agent-identity`, OIDC token verification, GKE `Impersonate-User`, and `data_access` audit log verification.
 - See [troubleshooting/agent-gateway-governance.md](../troubleshooting/agent-gateway-governance.md) for `k8s-investigator-gateway` (`AGENT_TO_ANYWHERE`), `AuthzPolicy` allow/deny enforcement, and Gateway CA trust setup.
+- See [troubleshooting/observability-and-governance.md](../troubleshooting/observability-and-governance.md) and [docs/governance/agent-governance.md](governance/agent-governance.md) for Cloud Trace, Cloud Logging + GCS prompt archive, Cloud Monitoring budget alerts, and governance controls.
