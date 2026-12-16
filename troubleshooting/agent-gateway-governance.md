@@ -279,6 +279,13 @@ And in **Agent Platform -> Playground**, the agent reports tool execution failur
 
 ### Turning Off the Demo Tools & Cleaning Up Test Fixtures
 
+> **What happens if `MCP_ENABLE_GOVERNED_DEMO_TOOLS=true` stays enabled?**
+>
+> - **Tool Discovery (`tools/list`) exposes 7 tools instead of 5**: [create_mcp_server()](../k8s_mcp_server/server.py) continues advertising `restart_deployment` and `get_secret`, so Gemini may attempt them on remediation/secret prompts, hit `403`, and spend extra turns explaining the failure.
+> - **Agent Runtime calls stay blocked (`403 DENIED`)**: Requests routed through `k8s-investigator-gateway` (`--agent-gateway-egress`) are still stopped at Layer 7 by `k8s-investigator-deny-mutations-secrets`.
+> - **Direct callers bypassing the gateway rely on GKE RBAC**: Non-gateway clients hitting `k8s-mcp-server` directly can invoke those handlers, though GKE `ClusterRole/k8s-mcp-readonly` only allows `get`/`list`/`watch` on workload resources (no `patch`/`update` on `deployments` and no `secrets` access), so the Kubernetes API server still rejects them unless broader RBAC is granted later.
+> - **Best practice**: Unset the env var (`MCP_ENABLE_GOVERNED_DEMO_TOOLS-`, where trailing `-` tells `kubectl` to remove the variable) after testing to keep the MCP surface strictly read-only across every layer (MCP `tools/list` -> Agent Gateway `AuthzPolicy` -> GKE RBAC).
+
 To remove `restart_deployment` and `get_secret` from `k8s-mcp-server`'s `tools/list` cleanly without rebuilding the image, and optionally delete the test fixtures in `default`:
 
 ```bash
