@@ -24,11 +24,13 @@ from k8s_mcp_server.k8s_client import (
     get_k8s_events,
     get_nodes_info,
     get_pod_details,
+    get_secret,
+    restart_deployment,
 )
 
 
 def create_mcp_server() -> MCPServer:
-    """Create the MCPServer instance and register the 5 read-only Kubernetes tools."""
+    """Create the MCPServer instance and register the 5 read-only Kubernetes tools (plus optional governed demo tools)."""
     mcp = MCPServer(
         name="k8s-cluster-mcp",
         instructions=(
@@ -42,6 +44,9 @@ def create_mcp_server() -> MCPServer:
     mcp.add_tool(fetch_pod_logs)
     mcp.add_tool(get_k8s_events)
     mcp.add_tool(get_nodes_info)
+    if os.environ.get("MCP_ENABLE_GOVERNED_DEMO_TOOLS", "").strip().lower() in {"1", "true", "yes"}:
+        mcp.add_tool(restart_deployment)
+        mcp.add_tool(get_secret)
     return mcp
 
 

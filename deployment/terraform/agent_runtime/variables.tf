@@ -54,3 +54,41 @@ variable "agent_framework" {
   type        = string
   default     = "google-adk"
 }
+
+variable "agent_gateway_name" {
+  description = "Name of the egress Agent Gateway resource in var.region."
+  type        = string
+  default     = "k8s-investigator-gateway"
+}
+
+variable "agent_spiffe_id" {
+  description = "SPIFFE ID of the Vertex AI Agent Runtime workload matched against CLIENT_CERT_URI_SAN by the Agent Gateway policies."
+  type        = string
+  default     = ""
+}
+
+variable "gateway_allowed_readonly_tools" {
+  description = "Read-only MCP tool names approved for the agent's SPIFFE identity at Agent Gateway (max 10 MCP method params per AuthzPolicy)."
+  type        = list(string)
+  default = [
+    "get_cluster_pods",
+    "get_pod_details",
+    "fetch_pod_logs",
+    "get_k8s_events",
+    "get_nodes_info",
+    "list_pods",
+    "get_pod_logs",
+    "get_pod_events",
+    "get_deployment_history",
+    "investigate_kubernetes_logs",
+  ]
+}
+
+variable "gateway_denied_tools" {
+  description = "Mutating and secret-reading MCP tool names explicitly denied at Agent Gateway."
+  type        = list(string)
+  default = [
+    "restart_deployment",
+    "get_secret",
+  ]
+}

@@ -23,7 +23,7 @@ from k8s_investigator.adk_agent import (
 )
 from k8s_mcp_server import auth as mcp_auth
 from k8s_mcp_server import k8s_client
-from k8s_mcp_server.server import BearerAuthMiddleware, create_http_app
+from k8s_mcp_server.server import BearerAuthMiddleware, create_http_app, create_mcp_server
 
 
 def _make_pod(
@@ -400,3 +400,15 @@ async def test_loopback_adk_mcp_toolset_discovers_and_invokes_five_tools(
             await toolset.close()
         server.should_exit = True
         await task
+
+
+@pytest.mark.anyio
+async def test_governed_demo_tools_registered_only_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_ENABLE_GOVERNED_DEMO_TOOLS", raising=False)
+    default_tools = {t.name for t in await create_mcp_server().list_tools()}
+    assert "restart_deployment" not in default_tools
+    assert "get_secret" not in default_tools
+
+    monkeypatch.setenv("MCP_ENABLE_GOVERNED_DEMO_TOOLS", "true")
+    demo_tools = {t.name for t in await create_mcp_server().list_tools()}
+    assert {"restart_deployment", "get_secret"}.issubset(demo_tools)
