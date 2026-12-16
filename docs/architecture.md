@@ -259,7 +259,7 @@ flowchart LR
     IAMCheck -->|Yes| REApp["ReasoningEngineApp (:streamQuery / Playground)"]
 ```
 
-- See [deployment/terraform/README.md](../deployment/terraform/README.md) for the multi-target Terraform layout (`agent_runtime/`, `cloud_run/`, `gke/`).
+- See [deployment/terraform/](../deployment/terraform/) (`agent_runtime/`, `cloud_run/`, `gke/`) and [README.md](../README.md#production-deployment-targets-agent_runtime-vs-cloud_run-vs-gke) for the multi-target Terraform layout.
 - See [troubleshooting/public-endpoint-ip-whitelisting.md](../troubleshooting/public-endpoint-ip-whitelisting.md) for setting `load_balancer_source_ranges`, `ALLOWED_CIDRS`, and gitignored `local.auto.tfvars` without exposing personal IPs in version control.
 
 ---

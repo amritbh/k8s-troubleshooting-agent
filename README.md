@@ -11,7 +11,7 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - [x] Structured boxed terminal incident output (`render_box`, `format_incident_report`) alongside Markdown and JSON.
   - [x] Evaluation suite (`tests/eval/datasets/basic-dataset.json`, `tests/eval/datasets/k8s-incidents-10.json`, `tests/eval/eval_config.yaml`) for LLM-as-judge grading via `agents-cli eval`.
 - **Pillar 2: DEPLOY & SCALE (Multi-Target Live + MCP + Memory Bank)**:
-  - [x] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE Autopilot** (`agents-cli scaffold enhance` + `agents-cli deploy`) with side-by-side Terraform in [deployment/terraform/](deployment/terraform/README.md) and L4/L7 IP whitelisting in [troubleshooting/public-endpoint-ip-whitelisting.md](troubleshooting/public-endpoint-ip-whitelisting.md).
+  - [x] Scaffold & deploy to **Agent Runtime**, **Cloud Run**, and **GKE Autopilot** (`agents-cli scaffold enhance` + `agents-cli deploy`) with side-by-side Terraform in [deployment/terraform/](deployment/terraform/) and L4/L7 IP whitelisting in [troubleshooting/public-endpoint-ip-whitelisting.md](troubleshooting/public-endpoint-ip-whitelisting.md).
   - [x] **MCP** integration (`McpToolset`) via in-cluster GKE `k8s-mcp-server` for read-only cluster troubleshooting ([troubleshooting/mcp-gke-remote-access.md](troubleshooting/mcp-gke-remote-access.md)).
   - [x] **Memory Bank** (`--memory-bank`) and persistent session storage for cross-session incident memory ([troubleshooting/memory-bank-agent-runtime.md](troubleshooting/memory-bank-agent-runtime.md)).
 - **Pillar 3: GOVERN (Complete)**:
@@ -21,17 +21,23 @@ A Python Kubernetes investigation agent evolving from local log analysis into a 
   - [x] Observability with **Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring** (`EVENT_ONLY` prompt capture, `gs://prompts_store_agent/completions/` JSONL archive, and `p99` token/duration budget alert policy; [troubleshooting/observability-and-governance.md](troubleshooting/observability-and-governance.md)).
   - [x] Governance specification and cost/budget planning ([docs/governance/agent-governance.md](docs/governance/agent-governance.md), [docs/cost-breakdown.md](docs/cost-breakdown.md)).
 
-## Current Capabilities (Pillar 1: BUILD)
+## Current Capabilities (All 4 Pillars Complete)
 
-- **Log Ingestion & Indexing (`src/k8s_investigator/log_tools.py`)**:
-  - Parses plain-text, `[pod/container]`-prefixed, `klog`, and JSON-structured logs from files, directories, or `stdin`.
-  - Indexes every line with 1-based line numbers, source file paths, timestamps, log levels, pods, and containers.
-- **Read-Only Live Kubernetes Tools (`src/k8s_investigator/k8s_tools.py`)**:
-  - `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, and `fetch_pod_logs` (which streams live or `--previous` logs directly into the session `LogStore` for pattern/timeline analysis).
-- **Evidence-Grounded Reports (`src/k8s_investigator/models.py`)**:
-  - Outputs structured Pydantic reports (`InvestigationReport`) rendered as a **boxed terminal card** (`box`), **Markdown**, or **JSON**, citing verbatim `source:line_number` evidence, timelines, and remediation steps.
-- **Evaluation (`tests/eval/datasets/basic-dataset.json`)**:
-  - Ready for LLM-as-judge evaluation with `agents-cli eval run` (`FINAL_RESPONSE_QUALITY`, `TOOL_USE_QUALITY`, `GROUNDING`).
+- **BUILD (ADK Agent, Log Indexing, Local K8s Tools, Boxed Reports & Eval)**:
+  - **Log Ingestion & Indexing (`src/k8s_investigator/log_tools.py`)**: Parses plain-text, `[pod/container]`-prefixed, `klog`, and JSON-structured logs from files, directories, or `stdin`, indexing 1-based line numbers, source paths, timestamps, log levels, pods, and containers.
+  - **Read-Only Live Kubernetes Tools (`src/k8s_investigator/k8s_tools.py`)**: `list_k8s_contexts`, `get_cluster_pods`, `get_pod_details`, `get_deployment_history`, `get_k8s_events`, `get_nodes_info`, `get_service_endpoints`, and `fetch_pod_logs`.
+  - **Evidence-Grounded Reports & Deterministic Confidence (`src/k8s_investigator/models.py`, `confidence.py`)**: Produces structured Pydantic reports rendered as a **boxed terminal card** (`box`), **Markdown**, or **JSON** with verbatim `source:line_number` evidence, timelines, confidence breakdown, and remediation steps.
+  - **Evaluation Suite (`tests/eval/`)**: Automated LLM-as-judge evaluation with `agents-cli eval run` (`k8s_root_cause_and_evidence`, `k8s_format_and_no_hallucination`, `k8s_tool_trajectory_and_grounding`).
+- **DEPLOY & SCALE (Multi-Target Hosting, Remote GKE MCP & Memory Bank)**:
+  - **Three Production Targets (`app/fast_api_app.py`, `Dockerfile`, `deployment/terraform/`)**: Unified serving across **Agent Runtime**, **Cloud Run**, and **GKE Autopilot** (`/run_sse`, `/a2a/app/`, `/api/stream_reasoning_engine`).
+  - **In-Cluster GKE MCP Server (`k8s_mcp_server/`)**: Exposes read-only GKE inspection remotely so managed Vertex AI Agent Runtime investigates `k8s-agent-cluster` with zero local kubeconfig.
+  - **Cross-Session Memory Bank (`app/app_utils/services.py`)**: `VertexAiMemoryBankService` + `PreloadMemoryTool` + `save_investigation_to_memory` remember past incident root causes and fixes across separate sessions.
+- **GOVERN (SPIFFE Identity, Agent Gateway & IP Allowlisting)**:
+  - **Zero-Trust SPIFFE Agent Identity (`--agent-identity`, `src/k8s_investigator/agent_identity.py`)**: Issues a platform SPIFFE ID verified by `k8s-mcp-server` (STS OIDC JWT + `X-SPIFFE-ID`) and forwarded via Kubernetes `Impersonate-User` to `ClusterRole/k8s-mcp-readonly`.
+  - **Agent Gateway & Least-Privilege `AuthzPolicy` (`k8s-investigator-gateway`, `AGENT_TO_ANYWHERE`)**: Allows read-only MCP tools and `.googleapis.com` egress while explicitly blocking mutating and secret-reading tools (`restart_deployment`, `get_secret` -> `403 DENIED`), alongside L4/L7 `ALLOWED_CIDRS` IP allowlisting.
+- **OPTIMIZE (OpenTelemetry, GCS Prompt Archive, Budget Alerts & Governance)**:
+  - **Full OTel Observability**: Exports ADK spans (**Cloud Trace**), `EVENT_ONLY` prompt/response logs (**Cloud Logging** + `gs://prompts_store_agent/completions/` JSONL archive), and investigation duration/tool/token histograms (**Cloud Monitoring** with `p99` `> 120s` or `> 50,000` token alert policy).
+  - **Formal Governance & Cost Transparency**: Production governance specification in [docs/governance/agent-governance.md](docs/governance/agent-governance.md) and real Google Cloud billing breakdown in [docs/cost-breakdown.md](docs/cost-breakdown.md).
 
 See [docs/architecture.md](docs/architecture.md) for system architecture, request security, and application flow diagrams, [docs/cost-breakdown.md](docs/cost-breakdown.md) for real Google Cloud billing cost breakdown and budget planning, [docs/governance/agent-governance.md](docs/governance/agent-governance.md) for the enterprise agent governance specification, [docs/prompts.md](docs/prompts.md) for a ready-to-run prompt cookbook, and [troubleshooting/](troubleshooting/) for hands-on runbooks (including [kind ImagePullBackOff demo](troubleshooting/kind-imagepullbackoff-demo.md), [boxed incident output guide](troubleshooting/boxed-incident-report-output.md), [confidence scoring](troubleshooting/confidence-scoring.md), [OOMKilled repro & eval workflow](troubleshooting/oom-repro-and-evaluation-workflow.md), [Agent Runtime deployment](troubleshooting/agent-runtime-deployment.md), [Cloud Run deployment](troubleshooting/cloud-run-deployment.md), [GKE deployment](troubleshooting/gke-deployment.md), [public endpoint IP whitelisting](troubleshooting/public-endpoint-ip-whitelisting.md), [GKE MCP remote access](troubleshooting/mcp-gke-remote-access.md), [Vertex AI Memory Bank](troubleshooting/memory-bank-agent-runtime.md), [SPIFFE Agent Identity & GKE impersonation](troubleshooting/spiffe-agent-identity.md), [Agent Gateway & tool governance policies](troubleshooting/agent-gateway-governance.md), and [OpenTelemetry observability & budget alerting](troubleshooting/observability-and-governance.md)).
 
@@ -157,7 +163,7 @@ agents-cli eval run \
 
 ## Production Deployment Targets (`agent_runtime` vs `cloud_run` vs `gke`)
 
-This repository supports all three `agents-cli` production deployment targets from a single codebase ([app/fast_api_app.py](app/fast_api_app.py) + [Dockerfile](Dockerfile)) with side-by-side Terraform configs in [deployment/terraform/](deployment/terraform/README.md):
+This repository keeps Terraform configurations for all three `agents-cli` production deployment targets side-by-side under [deployment/terraform/](deployment/terraform/) from a single unified container entrypoint ([app/fast_api_app.py](app/fast_api_app.py) + [Dockerfile](Dockerfile)) serving ADK SSE (`/run_sse`), A2A (`/a2a/app/`), Reasoning Engine adapter routes (`/api/stream_reasoning_engine`), and `ALLOWED_CIDRS` middleware, so switching targets never discards earlier infrastructure definitions:
 
 | Dimension | Agent Runtime (`agent_runtime`) | Cloud Run (`cloud_run`) | GKE Autopilot (`gke`) |
 | --- | --- | --- | --- |
