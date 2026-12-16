@@ -5,10 +5,11 @@
 [![CI](https://github.com/amritbh/k8s-troubleshooting-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/amritbh/k8s-troubleshooting-agent/actions/workflows/ci.yml)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Blog & Portfolio](https://img.shields.io/badge/Blog-amrit.cloud%2Fblogs-0ea5e9.svg)](https://amrit.cloud/blogs)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Amrit_Bhattarai-0A66C2.svg)](https://www.linkedin.com/in/bamrit/)
 
 A production-ready **Kubernetes Troubleshooting & Root-Cause Analysis AI Agent** built in Python with **Google ADK**, **`agents-cli`**, **Vertex AI Agent Runtime**, **Cloud Run**, **GKE Autopilot**, **Model Context Protocol (MCP)**, **Vertex AI Memory Bank**, **SPIFFE Workload Identity**, **Agent Gateway (`AuthzPolicy`)**, and **OpenTelemetry** (**Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring**).
 
-> **Author**: Amrit Bhattarai ([amrit.cloud/blogs](https://amrit.cloud/blogs)) | **Contributions**: Open for issues & pull requests via [CONTRIBUTING.md](CONTRIBUTING.md)
+> **Author**: Amrit Bhattarai ([amrit.cloud/blogs](https://amrit.cloud/blogs) | [LinkedIn](https://www.linkedin.com/in/bamrit/)) | **Contributions**: Open for issues & pull requests via [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 4-Pillar Production Roadmap
 
@@ -282,4 +283,4 @@ Contributions, bug reports, evaluation scenarios, and documentation improvements
 - **Code of Conduct**: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - **Governance Contract**: [docs/governance/agent-governance.md](docs/governance/agent-governance.md)
 - **License**: [Apache License 2.0](LICENSE)
-- **Author**: Amrit Bhattarai ([https://amrit.cloud/blogs](https://amrit.cloud/blogs))
+- **Author**: Amrit Bhattarai ([Blog & Portfolio](https://amrit.cloud/blogs) | [LinkedIn](https://www.linkedin.com/in/bamrit/))

@@ -50,6 +50,7 @@ k8s-investigate = "k8s_investigator.cli:main"
 
 [project.urls]
 Homepage = "https://amrit.cloud/blogs"
+LinkedIn = "https://www.linkedin.com/in/bamrit/"
 Repository = "https://github.com/amritbh/k8s-troubleshooting-agent"
 Documentation = "https://github.com/amritbh/k8s-troubleshooting-agent#readme"
 Issues = "https://github.com/amritbh/k8s-troubleshooting-agent/issues"
