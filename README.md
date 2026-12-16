@@ -1,6 +1,14 @@
 # Kubernetes Troubleshooting Agent (`k8s-investigator`)
 
-A Python Kubernetes investigation agent evolving from local log analysis into a production-ready agent on **Google Cloud Gemini Platform** using **Google ADK** and **`agents-cli`**.
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+[![CI](https://github.com/amritbh/k8s-troubleshooting-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/amritbh/k8s-troubleshooting-agent/actions/workflows/ci.yml)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Blog & Portfolio](https://img.shields.io/badge/Blog-amrit.cloud%2Fblogs-0ea5e9.svg)](https://amrit.cloud/blogs)
+
+A production-ready **Kubernetes Troubleshooting & Root-Cause Analysis AI Agent** built in Python with **Google ADK**, **`agents-cli`**, **Vertex AI Agent Runtime**, **Cloud Run**, **GKE Autopilot**, **Model Context Protocol (MCP)**, **Vertex AI Memory Bank**, **SPIFFE Workload Identity**, **Agent Gateway (`AuthzPolicy`)**, and **OpenTelemetry** (**Cloud Trace**, **Cloud Logging**, and **Cloud Monitoring**).
+
+> **Author**: Amrit Bhattarai ([amrit.cloud/blogs](https://amrit.cloud/blogs)) | **Contributions**: Open for issues & pull requests via [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 4-Pillar Production Roadmap
 
@@ -262,3 +270,16 @@ If you created a dedicated GCP project solely for this walkthrough, deleting the
 ```bash
 gcloud projects delete "$PROJECT_ID"
 ```
+
+---
+
+## Contributing, Security & License
+
+Contributions, bug reports, evaluation scenarios, and documentation improvements are welcome!
+
+- **Contributing Guide**: [CONTRIBUTING.md](CONTRIBUTING.md) (local offline workflow, test commands, secret/IP hygiene, PR process)
+- **Security Policy**: [SECURITY.md](SECURITY.md)
+- **Code of Conduct**: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **Governance Contract**: [docs/governance/agent-governance.md](docs/governance/agent-governance.md)
+- **License**: [Apache License 2.0](LICENSE)
+- **Author**: Amrit Bhattarai ([https://amrit.cloud/blogs](https://amrit.cloud/blogs))

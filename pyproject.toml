@@ -1,8 +1,22 @@
 [project]
 name = "k8s-investigator"
 version = "0.1.0"
-description = "A simple Kubernetes log investigation agent in Python that produces detailed root-cause analysis with supporting evidence."
+description = "Production Kubernetes Troubleshooting AI Agent built with Google ADK, Vertex AI Agent Runtime, Cloud Run, GKE, MCP, Memory Bank, SPIFFE Identity, Agent Gateway, and OpenTelemetry."
 readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Amrit Bhattarai" }]
+keywords = [
+    "kubernetes",
+    "ai-agents",
+    "google-adk",
+    "vertex-ai",
+    "mcp",
+    "spiffe",
+    "agent-gateway",
+    "opentelemetry",
+    "sre",
+    "troubleshooting",
+]
 requires-python = ">=3.12"
 dependencies = [
     "a2a-sdk[http-server]>=1.0,<2",
@@ -33,6 +47,12 @@ eval = [
 
 [project.scripts]
 k8s-investigate = "k8s_investigator.cli:main"
+
+[project.urls]
+Homepage = "https://amrit.cloud/blogs"
+Repository = "https://github.com/amritbh/k8s-troubleshooting-agent"
+Documentation = "https://github.com/amritbh/k8s-troubleshooting-agent#readme"
+Issues = "https://github.com/amritbh/k8s-troubleshooting-agent/issues"
 
 [build-system]
 requires = ["hatchling"]
